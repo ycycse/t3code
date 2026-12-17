@@ -22,7 +22,7 @@ import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { SidebarInset, SidebarTrigger } from "../ui/sidebar";
+import { SidebarInset } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TerminalQuoteDialog } from "./TerminalQuoteDialog";
 import { useTerminalWorkspace, workspaceId, type WorkspaceTab } from "./useTerminalWorkspace";
@@ -34,7 +34,6 @@ export function TerminalWorkspace() {
   return (
     <SidebarInset className="h-dvh min-w-0 overflow-hidden">
       <WorkspacePageHeader electron={Boolean(window.desktopBridge)}>
-        <SidebarTrigger />
         <SquareTerminalIcon className="size-4 text-muted-foreground" />
         <span className="truncate text-sm font-medium">
           <T>Terminal workspace</T>

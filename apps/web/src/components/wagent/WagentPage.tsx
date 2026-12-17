@@ -8,7 +8,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { SidebarInset, SidebarTrigger } from "../ui/sidebar";
+import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ChatHeader } from "../chat/ChatHeader";
@@ -340,7 +340,6 @@ function Header({
   const ref = row && scopeThreadRef(row.thread.environmentId, row.thread.id);
   return (
     <WorkspacePageHeader electron data-chat-header>
-      <SidebarTrigger />
       {row && ref ? (
         <ChatHeader
           activeThreadEnvironmentId={row.thread.environmentId}

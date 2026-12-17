@@ -20,6 +20,32 @@ vi.mock(import("../state/server"), async (original) => {
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+import { TerminalWorkspace } from "./terminal/TerminalWorkspace";
+import { WagentPage } from "./wagent/WagentPage";
+
+it.each([
+  { name: "WAgent", Page: WagentPage },
+  { name: "Terminal workspace", Page: TerminalWorkspace },
+])("$name uses the shell's single sidebar toggle", async ({ Page }) => {
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <AppSidebarLayout>
+      <Page />
+    </AppSidebarLayout>,
+  );
+  const toggle = screen.getByRole("button", { name: "Toggle main sidebar" });
+  const visibleToggles = () =>
+    [...screen.container.querySelectorAll('[data-sidebar="trigger"]')].filter((el) =>
+      el.checkVisibility(),
+    );
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(visibleToggles()).toEqual([toggle.element()]);
+  await userEvent.click(toggle);
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(visibleToggles()).toEqual([toggle.element()]);
+  await userEvent.click(toggle);
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+});
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {

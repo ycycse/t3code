@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { WagentToggle } from "../wagent/WagentToggle";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
@@ -910,6 +911,7 @@ export function GeneralSettingsPanel() {
 
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
         <SidebarNavigationSettings />
+        {window.desktopBridge?.wagent && <WagentToggle />}
         <SettingsRow
           {...setting("project-grouping")}
           description={<T>Combine matching repositories across environments.</T>}

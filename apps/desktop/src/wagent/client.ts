@@ -273,7 +273,7 @@ async function watch(client: Connection, path: string, busy: boolean): Promise<W
       await reader.cancel().catch(() => undefined);
     }
   } catch (error) {
-    if (controller.signal.aborted) return { type: "closed" };
+    if (controller.signal.aborted || client.stop.signal.aborted) return { type: "closed" };
     if (error instanceof Error && error.name === "TimeoutError") return { type: "timeout" };
     throw error;
   } finally {
@@ -484,11 +484,30 @@ export function createWagentClient(
   openWeb?: (login: WagentWebLogin, sessionId?: string) => Promise<void>,
 ) {
   let active: Connection | undefined;
-  let loginVersion = 0;
-  return async (input: WagentRequest): Promise<WagentResponse> => {
+  let enabled = true;
+  let pending: AbortController | undefined;
+  const disconnect = () => {
+    pending?.abort();
+    pending = undefined;
+    const client = active;
+    active = undefined;
+    if (!client) return;
+    // Abort the event stream and destroy any Companion windows before revoking the cookie.
+    client.stop.abort();
+    return request({ ...client, stop: new AbortController() }, "/auth/logout", {}, 5000);
+  };
+
+  const setEnabled = (value: boolean) => {
+    enabled = value;
+    if (!enabled) void disconnect()?.catch(() => undefined);
+  };
+
+  const dispatch = async (input: WagentRequest): Promise<WagentResponse> => {
+    if (!enabled) return { type: "error", code: "unavailable" };
     try {
       if (input.op === "login") {
-        const version = ++loginVersion;
+        pending?.abort();
+        pending = new AbortController();
         const client: Connection = {
           // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- opaque per-login handle generated inside the Promise-based desktop client
           id: crypto.randomUUID(),
@@ -496,7 +515,7 @@ export function createWagentClient(
           cookie: "",
           scope: "",
           responding: new Set(),
-          stop: new AbortController(),
+          stop: pending,
         };
         const response = await request(client, "/auth/login", {
           username: input.username,
@@ -512,7 +531,8 @@ export function createWagentClient(
         const context = await request(client, "/api/auth/context");
         client.scope = decodeContext(await context.json()).draftScope;
         const projects = await catalog(client);
-        if (version !== loginVersion) throw requestFailed("expired");
+        if (client.stop.signal.aborted) throw requestFailed("expired");
+        pending = undefined;
         active?.stop.abort();
         active = client;
         return {
@@ -529,10 +549,7 @@ export function createWagentClient(
         return { type: "closed" };
       }
       if (input.op === "logout") {
-        ++loginVersion;
-        active = undefined;
-        client.stop.abort();
-        await request({ ...client, stop: new AbortController() }, "/auth/logout", {}, 5000);
+        await disconnect();
         return { type: "closed" };
       }
       if (input.op === "catalog") return { type: "catalog", catalog: await catalog(client) };
@@ -616,4 +633,5 @@ export function createWagentClient(
       };
     }
   };
+  return Object.assign(dispatch, { setEnabled });
 }

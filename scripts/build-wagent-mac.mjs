@@ -51,7 +51,9 @@ if (key && NodeCrypto.createPublicKey(key).export({ type: "spki", format: "pem" 
   throw new Error("Signing key does not match installed T3 WAgent clients.");
 const config = { build, key: publicKey };
 const stage = NodeFS.mkdtempSync(NodePath.join(mac, "stage-"));
+// Keep the on-disk path stable for existing updaters, including on the first upgrade.
 const payload = NodePath.join(stage, "T3 WAgent.app");
+const productName = "T3 Code Personal";
 const contents = NodePath.join(payload, "Contents");
 const resources = NodePath.join(contents, "Resources");
 const app = NodePath.join(resources, "app");
@@ -109,7 +111,7 @@ NodeFS.writeFileSync(
   NodePath.join(app, "package.json"),
   JSON.stringify({
     name: "t3-wagent",
-    productName: "T3 WAgent",
+    productName,
     version,
     main: pkg.main,
     private: true,
@@ -125,12 +127,12 @@ NodeFS.renameSync(
 for (const [k, v] of Object.entries({
   CFBundleExecutable: "T3 WAgent",
   CFBundleIdentifier: "local.will.t3wagent",
-  CFBundleName: "T3 WAgent",
-  CFBundleDisplayName: "T3 WAgent",
+  CFBundleName: productName,
+  CFBundleDisplayName: productName,
   CFBundleIconFile: "icon.icns",
   CFBundleVersion: String(build),
   CFBundleShortVersionString: version,
-  NSMicrophoneUsageDescription: "T3 WAgent uses the microphone for dictation when you request it.",
+  NSMicrophoneUsageDescription: "This app uses the microphone for dictation when you request it.",
 }))
   exec("/usr/bin/plutil", ["-replace", k, "-string", v, plist]);
 exec("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", "--timestamp=none", payload]);

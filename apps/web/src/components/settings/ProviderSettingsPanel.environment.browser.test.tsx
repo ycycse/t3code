@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
@@ -15,6 +16,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render, stubGlobal } from "../../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 
 vi.mock("../../state/environments", { spy: true });
@@ -254,6 +256,10 @@ async function setup() {
 describe("EnvironmentProviderSettings routing", () => {
   it("opens WAgent from desktop provider settings only for the primary device", async () => {
     await setup();
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     using _desktop = stubGlobal("desktopBridge", { wagent: vi.fn() });
     vi.mocked(usePrimaryEnvironmentId).mockReturnValue(EnvironmentId.make("another"));
     await using screen = await render(panel());
@@ -264,6 +270,20 @@ describe("EnvironmentProviderSettings routing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Connect", exact: true }));
     await expect.poll(() => screen.router?.state.location.pathname).toBe("/wagent");
     expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("hides the primary device's Companion login when shared sessions are disabled", async () => {
+    await setup();
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, wagentEnabled: false });
+    using _desktop = stubGlobal("desktopBridge", { wagent: vi.fn() });
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+    await using screen = await render(panel());
+    await expect.element(screen.getByText("Add provider")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/WAgent|Companion|Shared sessions/);
+    expect(screen.container.querySelector('img[src*="will-symbol"]')).toBeNull();
   });
 
   it("does not substitute another account when the requested instance was removed", async () => {

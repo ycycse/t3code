@@ -1,3 +1,5 @@
+import { Navigate } from "@tanstack/react-router";
+import { useClientSettings, useClientSettingsHydrated } from "../../hooks/useSettings";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { openWagentMenu } from "./actions";
 import { RunId, type WagentDetail, type WagentHistory } from "@t3tools/contracts";
@@ -24,7 +26,6 @@ import {
   MenuGroupLabel,
 } from "../ui/menu";
 import { WagentSessionDialog } from "./WagentSessionDialog";
-import { useClientSettings } from "../../hooks/useSettings";
 import { projectTurns, type WagentRow } from "./adapter";
 import { WagentIcon } from "./WagentIcon";
 import { ProblemNotice } from "./ProblemNotice";
@@ -34,7 +35,7 @@ import { WagentComposer } from "./WagentComposer";
 import {
   call,
   organizeWagent,
-  connectWagent,
+  loginWagent,
   refreshCatalog,
   useWagent,
   type Problem,
@@ -55,16 +56,13 @@ function Login() {
     const data = new FormData(event.currentTarget);
     const username = String(data.get("username"));
     setBusy(true);
-    const result = await call({
+    const address = await loginWagent({
       op: "login",
       origin: origin.trim(),
       username,
       password: String(data.get("password")),
     });
-    if (result.type === "connected") {
-      saveAddress(result.origin);
-      await connectWagent(result, username);
-    } else if (result.type === "error") useWagent.setState({ error: result.code });
+    if (address) saveAddress(address);
     setBusy(false);
   };
 
@@ -423,6 +421,13 @@ function Header({
 }
 
 export function WagentPage() {
+  const enabled = useClientSettings((s) => s.wagentEnabled);
+  const hydrated = useClientSettingsHydrated();
+  if (!hydrated) return null;
+  return enabled ? <WagentWorkspace /> : <Navigate to="/" replace />;
+}
+
+function WagentWorkspace() {
   const connection = useWagent((s) => s.connection);
   const row = useWagent((s) => s.catalog?.rows.find(({ thread }) => thread.id === s.selected));
   const error = useWagent((s) => s.error);

@@ -1,3 +1,4 @@
+import { getClientSettings } from "../../hooks/useSettings";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -15,6 +16,7 @@ export function useOpenWagent() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   return (id: string | null) => {
+    if (!getClientSettings().wagentEnabled) return Promise.resolve();
     const { catalog, marks } = useWagent.getState();
     const row = catalog?.rows.find(({ thread }) => thread.id === id);
     if (row && (row.thread.unread || marks.get(row.thread.id)?.manualUnread)) {
@@ -45,7 +47,6 @@ export function WagentConnectionButton({ onOpen }: { onOpen: () => void }) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [connection]);
-  if (!window.desktopBridge?.wagent) return null;
   const showSessions = (id: string | null) => {
     setCreating(null);
     onOpen();

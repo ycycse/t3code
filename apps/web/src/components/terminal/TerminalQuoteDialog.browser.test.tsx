@@ -12,12 +12,20 @@ import { makeThreadFixture } from "../../test-fixtures";
 import { SidebarProvider } from "../ui/sidebar";
 import { projectCatalog } from "../wagent/adapter";
 import { setDraft, useWagent } from "../wagent/store";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { TerminalQuoteDialog } from "./TerminalQuoteDialog";
 
-it.each(["Local", "Shared"])(
-  "adds the selection only to the %s draft even with colliding thread IDs",
-  async (target) => {
+it.each([
+  { target: "Local", enabled: true },
+  { target: "Shared", enabled: true },
+  { target: "Local", enabled: false },
+])(
+  "quotes into $target with colliding thread IDs and shared sessions enabled=$enabled",
+  async ({ target, enabled }) => {
     using stack = new DisposableStack();
+    const settings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(settings));
+    __setClientSettingsForTests({ ...settings, wagentEnabled: enabled });
     const local = makeThreadFixture({
       environmentId: EnvironmentId.make("local"),
       id: ThreadId.make("same"),
@@ -64,6 +72,10 @@ it.each(["Local", "Shared"])(
       { router: "/terminal" },
     );
     const dialog = page.getByRole("dialog");
+    if (!enabled) {
+      await expect.element(dialog.getByText("Shared", { exact: true })).not.toBeInTheDocument();
+      expect(dialog.element().textContent).not.toContain("WAgent");
+    }
     await userEvent.click(dialog.getByText(target, { exact: true }));
     const native = previous.getComposerDraft(ref);
     const remote = useWagent.getState().drafts.get("same");

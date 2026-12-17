@@ -64,6 +64,10 @@ T3 Code learns which machines stay online. A machine that is online less than 22
 
 ## WAgent shared sessions on desktop
 
+To turn off the integration on this desktop, go to **Settings → General → Sidebar** and switch off **WAgent**. This disconnects Companion, closes its web windows and hides shared sessions from the sidebar, search, providers and terminal quote destinations. Local chats and tmux remain available. Remote sessions keep running.
+
+To reconnect, turn on **Shared sessions** in the same place and sign in again. The switch stays off across restarts until you turn it on. Unsent chat drafts can be recovered by signing back into the same account on the same server before you close or reload the app. Save any drafts in Companion web windows before switching off.
+
 Select the purple Will icon beside sidebar search or open **Settings → Providers → WAgent** on the primary device. Enter the origin of your existing Companion service (for example, `https://wagent.example.com`) and sign in with your Companion credentials. Use HTTPS when available. HTTP exposes credentials, session cookies and messages to the network.
 
 Once connected, select the purple Will icon to create a shared session. Select **Shared sessions** in that dialog to clear local filters and return to your sessions. To start in the current remote project, choose **WAgent → New WAgent session** in the chat header. Check the remote directory, agent, account and workgroup, then select **Create and open**. Expand **Permissions** to choose the launch settings offered for this agent. Leave them at **Default** to use the server configuration. A new session starts with an empty conversation. New local threads still use the pencil button.

@@ -7,9 +7,18 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, act, stubGlobal } from "../../../test/render";
 import { Sidebar as SidebarFrame, SidebarProvider } from "../ui/sidebar";
+import { WagentToggle } from "./WagentToggle";
 import { WagentPage } from "./WagentPage";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
-import { refreshCatalog, sendDraft, setDraft, organizeWagent, useWagent } from "./store";
+import {
+  connectWagent,
+  loginWagent,
+  refreshCatalog,
+  sendDraft,
+  setDraft,
+  organizeWagent,
+  useWagent,
+} from "./store";
 
 function desktop(
   wagent: (input: WagentRequest) => Promise<WagentResponse>,
@@ -19,6 +28,7 @@ function desktop(
     wagent,
     showContextMenu,
     getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+    setClientSettings: async () => {},
     getLocalEnvironmentBootstraps: () => [],
     getLocalEnvironmentEnabled: () => false,
   });
@@ -1320,4 +1330,90 @@ it("keeps command review and permission changes separate in a waiting WAgent ses
     change: { kind: "respond", approval, choice: "accept" },
   });
   expect(useWagent.getState().drafts.get(session.id)?.text).toBe("draft");
+});
+
+it("turns off shared sessions, including the current route and a late login, until a fresh sign-in", async () => {
+  await page.viewport(1120, 740);
+  using stack = new DisposableStack();
+  const previous = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previous));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const pending = Promise.withResolvers<WagentResponse>();
+  const login = {
+    type: "connected",
+    connection: "old",
+    origin: "https://one.test",
+    catalog: {
+      projects: [
+        {
+          id: "remote",
+          name: "Lab",
+          path: "/lab",
+          sessions: [{ id: "shared", title: "Remote only", archived: false }],
+        },
+      ],
+    },
+  } as const;
+  const requests: string[] = [];
+  using _desktop = desktop(async (request) => {
+    requests.push(request.op);
+    return request.op === "login" ? pending.promise : { type: "closed" };
+  });
+  await connectWagent(login, "reader");
+  useWagent.setState({ selected: null });
+  setDraft("shared", { text: "keep this" });
+  setDraft("sending", { text: "do not retry", status: "sending" });
+  const inFlight = loginWagent({
+    op: "login",
+    origin: login.origin,
+    username: "reader",
+    password: "test",
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <SidebarFrame role="navigation" data-app-sidebar="">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarFrame>
+      <div className="w-96 shrink-0">
+        <WagentToggle />
+      </div>
+      <WagentPage />
+    </SidebarProvider>,
+    { router: "/wagent" },
+  );
+  const toggle = screen.getByRole("switch", { name: "Shared sessions" });
+  await expect.element(screen.getByRole("button", { name: /^Remote only/ })).toBeVisible();
+  await userEvent.click(toggle);
+  await expect.element(toggle).not.toBeChecked();
+  await expect.poll(() => screen.router?.state.location.pathname).toBe("/");
+  expect(screen.container.textContent).not.toMatch(
+    /WAgent|one\.test|Remote only|Companion|keep this/,
+  );
+  expect(screen.container.querySelector('img[src*="will-symbol"],input[name="origin"]')).toBeNull();
+  expect(useWagent.getState().catalog).toBeNull();
+  expect(useWagent.getState().drafts.size).toBe(0);
+  expect(getClientSettings().wagentEnabled).toBe(false);
+  await userEvent.click(toggle);
+  await expect.element(toggle).toBeChecked();
+  await act(async () => {
+    pending.resolve(login);
+    await inFlight;
+  });
+  expect(useWagent.getState().connection).toBeNull();
+  expect(requests).toEqual(["login"]);
+  await expect.element(screen.getByRole("button", { name: "Connect to WAgent" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Connect to WAgent" })).toBeVisible();
+  expect(screen.container.querySelector('textarea[aria-label="shared"]')).toBeNull();
+  await act(() => connectWagent({ ...login, connection: "new" }, "reader"));
+  expect(useWagent.getState().drafts.get("shared")?.text).toBe("keep this");
+  expect(useWagent.getState().drafts.get("sending")).toMatchObject({
+    text: "do not retry",
+    status: "uncertain",
+  });
+  await userEvent.click(toggle);
+  await expect.element(toggle).not.toBeChecked();
+  await userEvent.click(toggle);
+  await expect.element(toggle).toBeChecked();
+  await act(() => connectWagent({ ...login, connection: "other" }, "another-reader"));
+  expect(useWagent.getState().drafts.size).toBe(0);
 });

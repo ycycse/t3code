@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { PickerRowContent } from "../ui/picker-row-content";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useOpenWagent } from "../wagent/WagentSidebar";
 import { WagentIcon } from "../wagent/WagentIcon";
 import { readWagentThread, setDraft, useWagent } from "../wagent/store";
@@ -64,7 +65,8 @@ export function TerminalQuoteDialog({
   const threads = useVisibleThreadShells();
   const projects = useProjects();
   const hosts = useEnvironmentIdentities();
-  const catalog = useWagent((state) => state.catalog);
+  const enabled = useClientSettings((s) => s.wagentEnabled);
+  const catalog = useWagent((state) => (enabled ? state.catalog : null));
   const drafts = useWagent((state) => state.drafts);
   const marks = useWagent((state) => state.marks);
   const projectNames = new Map(

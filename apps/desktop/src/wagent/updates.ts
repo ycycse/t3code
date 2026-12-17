@@ -140,7 +140,7 @@ export async function installRelease(
   confirmRestart: () => Promise<boolean>,
 ) {
   if (NodePath.basename(current) !== product || current.startsWith("/Volumes/")) {
-    throw new Error("请先把 T3 WAgent 拖到应用程序文件夹，从那里打开后再更新。");
+    throw new Error("请先把应用拖到应用程序文件夹，从那里打开后再更新。");
   }
   const staging = await NodeFSP.mkdtemp(NodePath.join(NodePath.dirname(current), ".t3-wagent-"));
   const next = NodePath.join(staging, product);
@@ -173,13 +173,13 @@ export async function checkWagentUpdate(electron: typeof Electron) {
     const release = await latestRelease(fetch, config.key);
     if (release.build <= config.build) {
       await dialog.showMessageBox({
-        message: `T3 WAgent 已是最新版本（构建 ${config.build}）`,
+        message: `当前已是最新版本（构建 ${config.build}）`,
         buttons: ["好"],
       });
       return;
     }
     const { response } = await dialog.showMessageBox({
-      message: `下载 T3 WAgent 构建 ${release.build}？`,
+      message: `下载构建 ${release.build}？`,
       detail: "下载并校验完成后，会请你确认是否重启。",
       buttons: ["下载更新", "稍后"],
       defaultId: 1,
@@ -190,7 +190,7 @@ export async function checkWagentUpdate(electron: typeof Electron) {
     const staging = await installRelease(current, fetch, release, async () => {
       const answer = await dialog.showMessageBox({
         message: `构建 ${release.build} 已通过校验，立即安装并重启？`,
-        detail: "请先保存未发送的 WAgent 草稿。取消后将删除本次下载。",
+        detail: "请先保存未发送的草稿。取消后将删除本次下载。",
         buttons: ["更新并重启", "取消"],
         defaultId: 1,
         cancelId: 1,
@@ -204,7 +204,7 @@ export async function checkWagentUpdate(electron: typeof Electron) {
   } catch (error) {
     await dialog.showMessageBox({
       type: "error",
-      message: "无法更新 T3 WAgent",
+      message: "无法更新应用",
       detail: error instanceof Error ? error.message : String(error),
       buttons: ["好"],
     });

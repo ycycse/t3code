@@ -34,6 +34,7 @@ const compactEnv = (env: Readonly<Record<string, string | undefined>>): Record<s
   );
 
 export const DesktopConfig = Config.all({
+  personalBuild: trimmedString("T3_WAGENT_BUILD"),
   desktopProfileRoot: trimmedString("T3CODE_DESKTOP_PROFILE_ROOT"),
   appDataDirectory: trimmedString("APPDATA"),
   xdgConfigHome: trimmedString("XDG_CONFIG_HOME"),

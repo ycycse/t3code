@@ -150,7 +150,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { useClientSettings, useClientSettingsHydrated } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -1030,7 +1030,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const remoteCatalog = useWagent((s) => s.catalog);
+  const hydrated = useClientSettingsHydrated();
+  const wagentEnabled =
+    useClientSettings((s) => s.wagentEnabled) && hydrated && Boolean(window.desktopBridge?.wagent);
+  const remoteCatalog = useWagent((s) => (wagentEnabled ? s.catalog : null));
   const remoteMarks = useWagent((s) => s.marks);
   const accountKey = useWagent((s) => s.organizationKey);
   const remoteSelection = useWagent((s) => s.selected);
@@ -1227,10 +1230,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const localThreads = useQuietThreadShells(isSearchingThreads);
-  const sharedThreads =
-    remoteCatalog && window.desktopBridge?.wagent
-      ? remoteCatalog.rows.map(({ thread }) => organizedThread(thread, remoteMarks.get(thread.id)))
-      : [];
+  const sharedThreads = remoteCatalog
+    ? remoteCatalog.rows.map(({ thread }) => organizedThread(thread, remoteMarks.get(thread.id)))
+    : [];
   const threads = sharedThreads.length ? [...localThreads, ...sharedThreads] : localThreads;
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
@@ -1306,8 +1308,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
-  const visibleRemote =
-    window.desktopBridge?.wagent && scopedProjectGroups.length === 0 ? remoteCatalog : null;
+  const visibleRemote = scopedProjectGroups.length === 0 ? remoteCatalog : null;
   const remoteProjects = new Map(
     visibleRemote?.projects.map(({ project }) => [project.id, project]),
   );
@@ -3526,7 +3527,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- share the live sidebar menu with the WAgent header
-  useEffect(() => registerWagentMenu(handleThreadContextMenu), [handleThreadContextMenu]);
+  useEffect(
+    () => (wagentEnabled ? registerWagentMenu(handleThreadContextMenu) : undefined),
+    [wagentEnabled, handleThreadContextMenu],
+  );
   const handleSearchResultContextMenu = useStableCallback(
     (threadRef: ScopedThreadRef, position: { x: number; y: number }, source: ContextMenuSource) =>
       handleThreadContextMenu(threadRef, position, source, true),
@@ -3691,7 +3695,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               connectionAction={
-                window.desktopBridge?.wagent && (
+                wagentEnabled && (
                   <WagentConnectionButton
                     onOpen={() => {
                       setProjectScopeKeys([]);

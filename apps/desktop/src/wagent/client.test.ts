@@ -14,10 +14,12 @@ async function companion() {
   const replyStarted = Promise.withResolvers<void>();
   const finishReply = Promise.withResolvers<void>();
   const streamStarted = Promise.withResolvers<void>();
+  const loginStarted = Promise.withResolvers<void>();
   const writes: unknown[] = [];
   const state = {
     unavailable: false,
     holdStream: false,
+    holdLogin: false,
     holdReply: false,
     revision: "rev",
     generation: "gen",
@@ -48,6 +50,10 @@ async function companion() {
         JSON.parse(body).password !== "fake"
       )
         return res.writeHead(401).end();
+      if (state.holdLogin) {
+        loginStarted.resolve();
+        return;
+      }
       res.setHeader("Set-Cookie", "codex_hub_session=private; HttpOnly; Path=/");
       return json({ ok: true });
     }
@@ -317,6 +323,8 @@ async function companion() {
   };
   return {
     login,
+    setEnabled: client.setEnabled,
+    loginStarted: loginStarted.promise,
     invoke,
     state,
     target,
@@ -443,6 +451,33 @@ it("separates a rejected directory from an uncertain launch and binds the receip
   expect(await c.invoke(check)).toEqual({ type: "created", sessionId: "new", status: "completed" });
   expect(c.writes).toHaveLength(2);
   expect(c.writes[1]).toEqual({ requestId, cwd: "/remote", accountId: "auto" });
+});
+
+it("closes active and pending logins when disabled and requires a fresh sign-in", async () => {
+  await using c = await companion();
+  const login = {
+    op: "login",
+    origin: c.login.origin,
+    username: "test",
+    password: "fake",
+  } as const;
+  c.state.holdStream = true;
+  const events = c.invoke({ op: "watch", ...c.target, busy: false, generation: "gen" });
+  await c.streamStarted;
+  c.state.holdLogin = true;
+  const late = c.invoke(login);
+  await c.loginStarted;
+  c.setEnabled(false);
+  c.state.holdLogin = false;
+  expect(await events).toEqual({ type: "closed" });
+  expect(await late).toMatchObject({ type: "error" });
+  for (const input of [login, c.send]) {
+    expect(await c.invoke(input)).toEqual({ type: "error", code: "unavailable" });
+  }
+  c.setEnabled(true);
+  expect(await c.invoke(c.send)).toEqual({ type: "error", code: "expired" });
+  expect(c.writes).toEqual([]);
+  expect(await c.invoke(login)).toMatchObject({ type: "connected" });
 });
 
 it("closes a session subscription on navigation without ending the login", async () => {

@@ -51,6 +51,8 @@ import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
+  useClientSettings,
+  useClientSettingsHydrated,
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
   useUpdateEnvironmentSettings,
@@ -569,6 +571,9 @@ function WagentSettings() {
   const gt = useGT();
   const navigate = useNavigate();
   const origin = useWagent((s) => s.origin);
+  const enabled = useClientSettings((s) => s.wagentEnabled);
+  const hydrated = useClientSettingsHydrated();
+  if (!hydrated || !enabled) return null;
   return (
     <SettingsGroup>
       <SettingsRow

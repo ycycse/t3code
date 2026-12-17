@@ -34,6 +34,7 @@ type State = {
   marks: MarksById;
   selected: string | null;
   drafts: ReadonlyMap<string, Draft>;
+  suspendedDrafts: { key: string; drafts: ReadonlyMap<string, Draft> } | null;
   pendingCreation: { requestId: string; sessionId?: string } | null;
   error: Problem | null;
 };
@@ -47,11 +48,40 @@ const empty: State = {
   marks: new Map(),
   selected: null,
   drafts: new Map(),
+  suspendedDrafts: null,
   pendingCreation: null,
   error: null,
 };
 
 export const useWagent = create<State>(() => empty);
+
+let loginVersion = 0;
+
+// The desktop has already closed its connection when the preference write succeeds.
+// Keep drafts in memory for the same account. An interrupted send may have reached the server.
+export function deactivateWagent() {
+  ++loginVersion;
+  const { drafts, organizationKey, suspendedDrafts } = useWagent.getState();
+  const saved = new Map(drafts);
+  for (const [id, draft] of saved) {
+    if (draft.status === "sending")
+      saved.set(id, { text: draft.text, status: "uncertain", error: "uncertain" });
+  }
+  useWagent.setState({
+    ...empty,
+    suspendedDrafts: organizationKey ? { key: organizationKey, drafts: saved } : suspendedDrafts,
+  });
+}
+
+export async function loginWagent(input: Extract<WagentRequest, { op: "login" }>) {
+  const attempt = ++loginVersion;
+  const result = await call(input);
+  if (attempt !== loginVersion) return;
+  if (result.type === "connected") {
+    await connectWagent(result, input.username);
+    if (attempt === loginVersion) return result.origin;
+  } else if (result.type === "error") useWagent.setState({ error: result.code });
+}
 
 export function toggleWagentDetails() {
   useWagent.setState((state) => ({ detailsOpen: !state.detailsOpen }));
@@ -61,9 +91,12 @@ export async function connectWagent(
   result: Extract<WagentResponse, { type: "connected" }>,
   username: string,
 ) {
+  const attempt = loginVersion;
   const { connection, origin } = result;
   const catalog = projectCatalog(connection, result.catalog, origin);
   const key = await organizationKey(origin, username);
+  if (attempt !== loginVersion) return;
+  const { suspendedDrafts } = useWagent.getState();
   const marks = reconcileMarks(key, readMarks(key), catalog);
   useWagent.setState({
     ...empty,
@@ -71,6 +104,7 @@ export async function connectWagent(
     origin,
     catalog,
     organizationKey: key,
+    drafts: suspendedDrafts?.key === key ? suspendedDrafts.drafts : empty.drafts,
     marks,
     selected:
       catalog.rows.find(

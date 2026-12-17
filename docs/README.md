@@ -1,5 +1,7 @@
 # T3 Code docs
 
+**WAgent desktop** · [中文使用、开发与发布指南](./operations/wagent-guide.zh-CN.md) · [Connect to Companion](./user/remote-access.md#wagent-shared-sessions-on-desktop) · [Release runbook](./operations/wagent-releases.md)
+
 ## Using T3 Code
 
 New to T3 Code? Start with the **[User Guide & Index](./user/README.md)** for how T3 Code works, prerequisites, expectations, and the complete directory of feature guides.

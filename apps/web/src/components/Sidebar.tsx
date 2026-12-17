@@ -276,7 +276,7 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
-import { LOCAL_DEVICE_ICON } from "./ProjectIcons";
+import { LOCAL_DEVICE_ICON } from "./ProjectLabel";
 import { TmuxCard, TmuxSidebar, useTmuxSidebar } from "./terminal/TmuxSidebar";
 import { openWorkspaceTmux } from "./terminal/useTerminalWorkspace";
 import { wagentFolder, WagentConnectionButton, useOpenWagent } from "./wagent/WagentSidebar";
@@ -3947,7 +3947,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const renderThreadRow = (
                       thread: EnvironmentThreadShell,
                       section: SidebarSection,
-                      folderRow?: { id: string; hasSource: boolean },
+                      folderRow?: string,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -3982,7 +3982,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             sourceIcon: !folderRow && <WagentSourceIcon />,
                           })}
                           variant={rowVariant}
-                          folderHasSource={folderRow?.hasSource ?? false}
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
@@ -3998,7 +3997,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           section={section}
                           navigationParent={
                             outline?.id ??
-                            folderRow?.id ??
+                            folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
                               ? `shelf:${section}`
                               : undefined)
@@ -4213,7 +4212,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             folder.group.environmentPresence === "local-only" &&
                             LOCAL_DEVICE_ICON
                           );
-                          const parent = { id: folderRow, hasSource: Boolean(sourceIcon) };
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           items.push(
                             <SidebarProjectFolderHeader
@@ -4230,7 +4228,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", parent));
+                            items.push(renderThreadRow(thread, "active", folderRow));
                           }
                           if (showMore || folder.canShowLess) {
                             items.push(
@@ -4245,10 +4243,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   onClick={() =>
                                     toggleProjectFolderShowAll(folder.group.projectKey)
                                   }
-                                  className={cn(
-                                    REVEAL_ROW_CLASS_NAME,
-                                    parent.hasSource && "ps-7.5",
-                                  )}
+                                  className={REVEAL_ROW_CLASS_NAME}
                                 >
                                   <ChevronDownIcon
                                     aria-hidden

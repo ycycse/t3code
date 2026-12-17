@@ -23,7 +23,7 @@ import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
 import { resolveSidebarRowAccessibility } from "../Sidebar.logic";
 import type { ProjectFaviconProject } from "../ProjectFavicon";
 import { useIsClientHostEnvironment } from "../../state/clientHostEnvironment";
-import { LOCAL_DEVICE_ICON, ProjectIcons } from "../ProjectIcons";
+import { LOCAL_DEVICE_ICON, ProjectLabel } from "../ProjectLabel";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -237,17 +237,18 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
-            <ProjectIcons
+            <ProjectLabel
               sourceIcon={local && LOCAL_DEVICE_ICON}
               project={props.project}
               fallbackProjects={props.projectIconFallbacks}
-            />
-            <span
-              className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
-              dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
             >
-              {props.projectDisplayName}
-            </span>
+              <span
+                className="min-w-0 truncate text-xs font-medium text-secondary-label"
+                dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
+              >
+                {props.projectDisplayName}
+              </span>
+            </ProjectLabel>
             <span
               className={cn(
                 "ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end",

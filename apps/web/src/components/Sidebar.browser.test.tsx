@@ -187,16 +187,20 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
       </SidebarProvider>
     </RegistryContext>,
   );
-  const card = screen.getByRole("button", { name: /tmux.*Nested.*lab-notes/ }).element();
-  expect(card.querySelector(".lucide-square-terminal")).toBeTruthy();
-  expect(card.querySelector('[data-slot="project-monogram"]')?.textContent).toBe("N");
-  expect(card.textContent).toContain("Nested");
-  expect(
-    screen
-      .getByRole("button", { name: /Detached.*lab/ })
-      .element()
-      .querySelector('[data-slot="project-monogram"]'),
-  ).toBeNull();
+  const card = screen.getByRole("button", { name: /tmux.*Nested.*lab-notes/ });
+  const terminal = card.element().querySelector(".lucide-square-terminal")!;
+  expect(card.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe("N");
+  const assigned = card
+    .getByText(/Nested$/)
+    .element()
+    .getBoundingClientRect();
+  const unassigned = screen.getByRole("button", { name: /Detached.*lab/ });
+  expect(unassigned.element().querySelector('[data-slot="project-monogram"]')).toBeNull();
+  expect(assigned.left).toBeCloseTo(
+    unassigned.getByText("tmux", { exact: true }).element().getBoundingClientRect().left,
+    0,
+  );
+  expect(assigned.right).toBeLessThanOrEqual(terminal.getBoundingClientRect().left);
   const end = screen.getByRole("button", { name: "End tmux session", exact: true });
   await userEvent.click(end);
   const confirm = page.getByRole("alertdialog");
@@ -467,15 +471,21 @@ it.each(["reorder", "settle and pin"])(
 );
 
 it.each([
-  { projectIcon: { kind: "monogram", color: "blue", text: "C" }, expected: "C" },
-  { projectIcon: null, expected: "CV" },
+  { projectIcon: { kind: "monogram", color: "blue", text: "C" }, expected: "C", hidden: [] },
+  { projectIcon: null, expected: "CV", hidden: [] },
+  { projectIcon: null, expected: "CV", hidden: ["projectName"] },
+  { projectIcon: null, expected: "CV", hidden: ["projectIcon"] },
+  { projectIcon: null, expected: "CV", hidden: ["projectName", "projectIcon"] },
 ] as const)(
-  "shows the project icon $expected beside the laptop in local cards and search",
-  async ({ projectIcon, expected }) => {
+  "keeps one laptop in cards and search with project icon $expected and hidden items $hidden",
+  async ({ projectIcon, expected, hidden }) => {
     using stack = new DisposableStack();
     const previous = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previous));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarRowLayout: { hidden: [...hidden] },
+    });
     const local = {
       ...project("CodeDev"),
       projectIcon,
@@ -529,10 +539,11 @@ it.each([
       '[data-thread-item$="thread-1"] [data-testid="sidebar-row-card"] > div',
     )!;
     expect(card.children).toHaveLength(2);
-    const firstLine = card.children[0]!;
-    expect(firstLine.textContent).toContain("CodeDev");
-    expect(firstLine.querySelector(".lucide-laptop")).toBeTruthy();
-    expect(firstLine.querySelector('[data-slot="project-monogram"]')?.textContent).toBe(expected);
+    const visible = (id: string) => !hidden.some((value) => value === id);
+    expect(card.textContent?.includes("CodeDev")).toBe(visible("projectName"));
+    expect(card.querySelector('[data-slot="project-monogram"]')?.textContent).toBe(
+      visible("projectIcon") ? expected : undefined,
+    );
     expect(card.textContent).not.toContain(mac);
     expect(card.querySelectorAll(".lucide-laptop")).toHaveLength(1);
     expect(card.children[1]?.textContent).toContain("Unspecified Test Request");

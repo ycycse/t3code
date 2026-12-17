@@ -21,11 +21,11 @@ export function WagentSourceIcon() {
         <span
           role="img"
           aria-label={label}
-          className="inline-flex size-4 shrink-0 items-center justify-center"
+          className="inline-flex size-3.5 shrink-0 items-center justify-center"
         />
       }
     >
-      <WagentIcon className="size-3.5" />
+      <WagentIcon className="size-3" />
     </SharedTooltipTrigger>
   );
 }

@@ -11,7 +11,7 @@ import { cn } from "../../lib/utils";
 import { useEnvironmentQueryData, useEnvironmentQueryRefresh } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
-import { ProjectIcons } from "../ProjectIcons";
+import { ProjectLabel } from "../ProjectLabel";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
@@ -100,21 +100,29 @@ export function TmuxCard({
         )}
       >
         <span className="flex w-full items-center gap-1.5 text-xs text-sidebar-muted-foreground">
-          <ProjectIcons
-            sourceIcon={<SquareTerminalIcon aria-hidden className="size-4 shrink-0" />}
+          <ProjectLabel
+            sourceIcon={
+              <SquareTerminalIcon
+                aria-hidden
+                className={
+                  session.project ? "size-3.5 shrink-0 text-icon-muted" : "size-4 shrink-0"
+                }
+              />
+            }
             project={session.project}
             fallbackProjects={session.fallbackProjects}
-          />
-          <span className="min-w-0 truncate">
-            {session.project?.title ? (
-              <>
-                <span className="sr-only">tmux </span>
-                {session.project.title}
-              </>
-            ) : (
-              "tmux"
-            )}
-          </span>
+          >
+            <span className="min-w-0 truncate">
+              {session.project?.title ? (
+                <>
+                  <span className="sr-only">tmux </span>
+                  {session.project.title}
+                </>
+              ) : (
+                "tmux"
+              )}
+            </span>
+          </ProjectLabel>
           <span className="ml-auto shrink-0 text-2xs">
             {attached ? gt`Attached` : gt`Detached`}
           </span>

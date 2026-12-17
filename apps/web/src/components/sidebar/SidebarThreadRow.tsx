@@ -132,7 +132,7 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { LOCAL_DEVICE_ICON, ProjectIcons } from "../ProjectIcons";
+import { LOCAL_DEVICE_ICON, ProjectLabel } from "../ProjectLabel";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -682,7 +682,6 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
-  folderHasSource?: boolean;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1468,10 +1467,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // a fresh element would re-render each one whenever the row does.
   const local = useIsClientHostEnvironment(props.detached ? null : thread.environmentId);
   const sourceIcon = local ? LOCAL_DEVICE_ICON : props.sourceIcon;
+  const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  // Compact layouts can omit the name, the icon, or both. Keep the source visible once.
+  const sourceByName =
+    variant === "card" && props.project && props.projectDisplayName && shows("projectName");
+  const leadingSource = sourceByName ? null : sourceIcon;
   const projectFavicon =
-    sourceIcon || props.project ? (
-      <ProjectIcons
-        sourceIcon={sourceIcon}
+    leadingSource || props.project ? (
+      <ProjectLabel
+        sourceIcon={leadingSource}
         project={props.project}
         fallbackProjects={projectIconFallbacks}
         className={cn(
@@ -1603,21 +1607,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     )
   ) : null;
-  const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
       case "projectIcon":
         return projectFavicon;
       case "projectName":
         return props.projectDisplayName ? (
-          <span
-            className={cn(
-              "truncate font-normal text-secondary-label text-xs",
-              sidebarRowItemFlexClassName(token, titleStretches),
-            )}
-          >
-            {props.projectDisplayName}
-          </span>
+          <>
+            <span
+              className={cn(
+                "truncate font-normal text-secondary-label text-xs",
+                sidebarRowItemFlexClassName(token, titleStretches),
+              )}
+            >
+              {props.projectDisplayName}
+            </span>
+            {sourceByName && sourceIcon}
+          </>
         ) : null;
       case "environment":
         if (local || props.environmentLabel === null) return null;
@@ -1683,7 +1689,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
-            {!shows("projectIcon") && sourceIcon}
+            {!shows("projectIcon") && leadingSource}
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
@@ -1883,8 +1889,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
-                // Match the folder name after either one mark or two.
-                outline ? "ps-3" : inFolder && (props.folderHasSource ? "ps-14" : "ps-9"),
+                // Align with the folder name after the project icon.
+                outline ? "ps-3" : inFolder && "ps-9",
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -2473,7 +2479,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        <ProjectIcons
+        <ProjectLabel
           sourceIcon={local ? LOCAL_DEVICE_ICON : props.sourceIcon}
           project={props.project}
           fallbackProjects={projectIconFallbacks}

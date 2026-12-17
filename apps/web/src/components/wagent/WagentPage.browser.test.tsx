@@ -139,18 +139,14 @@ it("keeps an uncertain send on the original session when switching conversations
     expect(style.boxShadow).toBe("none");
     expect(style.filter).toBe("none");
   }
-  const name = Array.from(row.querySelectorAll("span")).find(
-    (element) => element.textContent === "Project",
-  )!;
-  expect(
-    Math.abs(mark.getBoundingClientRect().top - name.getBoundingClientRect().top),
-  ).toBeLessThan(4);
-  expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(
-    projectMark.getBoundingClientRect().left,
-  );
-  expect(projectMark.getBoundingClientRect().right).toBeLessThanOrEqual(
-    name.getBoundingClientRect().left,
-  );
+  const name = screen.getByRole("button", { name: /^Alpha/ }).getByText("Project", { exact: true });
+  const label = name.element().getBoundingClientRect();
+  const project = projectMark.getBoundingClientRect();
+  const source = mark.querySelector("img")!.getBoundingClientRect();
+  expect(project.right).toBeLessThanOrEqual(label.left);
+  expect(label.right).toBeLessThanOrEqual(source.left);
+  expect(source.width).toBeLessThan(project.width);
+  expect(source.top + source.height / 2).toBeCloseTo(project.top + project.height / 2, 0);
   await userEvent.hover(mark);
   await expect.element(page.getByText("WAgent · localhost:4173", { exact: true })).toBeVisible();
   await userEvent.unhover(mark);

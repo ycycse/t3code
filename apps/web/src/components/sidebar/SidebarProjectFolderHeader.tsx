@@ -12,7 +12,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { ProjectIcons } from "../ProjectIcons";
+import { ProjectLabel } from "../ProjectLabel";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -94,17 +94,19 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         }}
         className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
       >
-        <ProjectIcons
+        <ProjectLabel
           sourceIcon={props.sourceIcon}
           project={group}
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-        />
-        <span
-          className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-          dir={textDirection(group.displayName)}
+          className="flex-1 gap-2.5"
         >
-          {group.displayName}
-        </span>
+          <span
+            className="min-w-0 truncate text-sm font-medium text-sidebar-foreground/90"
+            dir={textDirection(group.displayName)}
+          >
+            {group.displayName}
+          </span>
+        </ProjectLabel>
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>

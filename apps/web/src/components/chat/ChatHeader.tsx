@@ -41,7 +41,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useIsClientHostEnvironment } from "../../state/clientHostEnvironment";
-import { LOCAL_DEVICE_ICON, ProjectIcons } from "../ProjectIcons";
+import { LOCAL_DEVICE_ICON, ProjectLabel } from "../ProjectLabel";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -300,15 +300,14 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const local = useIsClientHostEnvironment(activeThreadEnvironmentId);
   const projectLabel = activeProject ? (
-    <>
-      <ProjectIcons project={activeProject} sourceIcon={local && LOCAL_DEVICE_ICON} />
+    <ProjectLabel project={activeProject} sourceIcon={local && LOCAL_DEVICE_ICON}>
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
         value={activeProjectName ?? ""}
         showTitle={false}
         variant="cap-aligned"
       />
-    </>
+    </ProjectLabel>
   ) : null;
   return (
     <div

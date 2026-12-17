@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 
 import type { DesktopUpdateChannel } from "@t3tools/contracts";
 import * as Electron from "electron";
+import { checkLocalUpdate } from "../wagent/updates.ts";
 import { msg } from "gt-i18n";
 
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
@@ -215,6 +216,14 @@ export const make = Effect.gen(function* () {
     );
 
     const checkForUpdatesClick = () => {
+      if (
+        environment.isPackaged &&
+        environment.platform === "darwin" &&
+        process.env.T3_WAGENT_BUILD
+      ) {
+        void checkLocalUpdate(Electron);
+        return;
+      }
       runMenuEffect("check-for-updates", handleCheckForUpdatesMenuClick);
     };
     const settingsClick = () => {

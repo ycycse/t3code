@@ -319,8 +319,8 @@ function Panel({
         preferredScriptId={null}
         keybindings={[]}
         availableEditors={[]}
+        onOpenReader={() => {}}
         showOpenInPicker={false}
-        openInShortcutEnabled={false}
         gitCwd={state.folder}
         workspaceMutationId={null}
         isGitRepo={isGitRepo}

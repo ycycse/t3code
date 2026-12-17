@@ -19,7 +19,9 @@ import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
+import { Route as ChatWagentRouteImport } from './routes/_chat.wagent'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
+import { Route as ChatTerminalRouteImport } from './routes/_chat.terminal'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
@@ -106,9 +108,19 @@ const ChatWorkflowsRoute = ChatWorkflowsRouteImport.update({
   path: '/workflows',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatWagentRoute = ChatWagentRouteImport.update({
+  id: '/wagent',
+  path: '/wagent',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatUsageRoute = ChatUsageRouteImport.update({
   id: '/usage',
   path: '/usage',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatTerminalRoute = ChatTerminalRouteImport.update({
+  id: '/terminal',
+  path: '/terminal',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatSettingsRoute = ChatSettingsRouteImport.update({
@@ -313,7 +325,9 @@ export interface FileRoutesByFullPath {
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/terminal': typeof ChatTerminalRoute
   '/usage': typeof ChatUsageRoute
+  '/wagent': typeof ChatWagentRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -360,7 +374,9 @@ export interface FileRoutesByTo {
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/terminal': typeof ChatTerminalRoute
   '/usage': typeof ChatUsageRoute
+  '/wagent': typeof ChatWagentRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/': typeof ChatIndexRoute
@@ -410,7 +426,9 @@ export interface FileRoutesById {
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
+  '/_chat/terminal': typeof ChatTerminalRoute
   '/_chat/usage': typeof ChatUsageRoute
+  '/_chat/wagent': typeof ChatWagentRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/_chat/': typeof ChatIndexRoute
@@ -461,7 +479,9 @@ export interface FileRouteTypes {
     | '/new'
     | '/pull-requests'
     | '/settings'
+    | '/terminal'
     | '/usage'
+    | '/wagent'
     | '/workflows'
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
@@ -508,7 +528,9 @@ export interface FileRouteTypes {
     | '/new'
     | '/pull-requests'
     | '/settings'
+    | '/terminal'
     | '/usage'
+    | '/wagent'
     | '/workflows'
     | '/projects/$projectKey'
     | '/'
@@ -557,7 +579,9 @@ export interface FileRouteTypes {
     | '/_chat/new'
     | '/_chat/pull-requests'
     | '/_chat/settings'
+    | '/_chat/terminal'
     | '/_chat/usage'
+    | '/_chat/wagent'
     | '/_chat/workflows'
     | '/projects/$projectKey'
     | '/_chat/'
@@ -679,11 +703,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatWorkflowsRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/wagent': {
+      id: '/_chat/wagent'
+      path: '/wagent'
+      fullPath: '/wagent'
+      preLoaderRoute: typeof ChatWagentRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/usage': {
       id: '/_chat/usage'
       path: '/usage'
       fullPath: '/usage'
       preLoaderRoute: typeof ChatUsageRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/terminal': {
+      id: '/_chat/terminal'
+      path: '/terminal'
+      fullPath: '/terminal'
+      preLoaderRoute: typeof ChatTerminalRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/settings': {
@@ -1012,7 +1050,9 @@ interface ChatRouteChildren {
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
+  ChatTerminalRoute: typeof ChatTerminalRoute
   ChatUsageRoute: typeof ChatUsageRoute
+  ChatWagentRoute: typeof ChatWagentRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
@@ -1025,7 +1065,9 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
+  ChatTerminalRoute: ChatTerminalRoute,
   ChatUsageRoute: ChatUsageRoute,
+  ChatWagentRoute: ChatWagentRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,

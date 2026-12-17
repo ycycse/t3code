@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -15,7 +21,13 @@ import {
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { AuthTerminalOperateScope } from "@t3tools/contracts";
+import { useEnvironmentScope } from "../../state/session";
+import {
+  useIssuesSupported,
+  usePullRequestsSupported,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -258,6 +270,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/settings" });
   };
 
+  const canOpenTerminal = useEnvironmentScope(usePrimaryEnvironmentId(), AuthTerminalOperateScope);
   const handleUsageClick = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -302,6 +315,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
+          {canOpenTerminal && (
+            <SidebarUtilityItem
+              icon={<SquareTerminalIcon />}
+              label={gt`Terminal workspace`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/terminal" });
+              }}
+            />
+          )}
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}

@@ -1,0 +1,183 @@
+import { useNavigate } from "@tanstack/react-router";
+import {
+  scopedProjectKey,
+  scopeProjectRef,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
+import { T, useGT } from "gt-react";
+import { MessageSquareIcon } from "lucide-react";
+import { useState } from "react";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import {
+  formatTerminalContextLabel,
+  type TerminalContextSelection,
+} from "../../lib/terminalContext";
+import { randomUUID } from "../../lib/utils";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { threadLinkMatcher } from "../ThreadLinkPicker.logic";
+import { Command, CommandInput, CommandItem, CommandList } from "../ui/command";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
+import { PickerRowContent } from "../ui/picker-row-content";
+import { useOpenWagent } from "../wagent/WagentSidebar";
+import { WagentIcon } from "../wagent/WagentIcon";
+import { readWagentThread, setDraft, useWagent } from "../wagent/store";
+
+// Companion accepts plain text only. A log can itself contain Markdown fences.
+function appendExcerpt(prompt: string, selection: TerminalContextSelection) {
+  const longest = selection.text.match(/`+/gu)?.reduce((n, run) => Math.max(n, run.length), 2) ?? 2;
+  const fence = "`".repeat(longest + 1);
+  return (
+    (prompt ? prompt + "\n\n" : "") +
+    formatTerminalContextLabel(selection) +
+    "\n" +
+    fence +
+    "text\n" +
+    selection.text +
+    "\n" +
+    fence +
+    "\n"
+  );
+}
+
+export function TerminalQuoteDialog({
+  selection,
+  onClose,
+}: {
+  selection: TerminalContextSelection;
+  onClose: () => void;
+}) {
+  const gt = useGT();
+  const [query, setQuery] = useState("");
+  const navigate = useNavigate();
+  const openWagent = useOpenWagent();
+  const threads = useVisibleThreadShells();
+  const projects = useProjects();
+  const hosts = useEnvironmentIdentities();
+  const catalog = useWagent((state) => state.catalog);
+  const drafts = useWagent((state) => state.drafts);
+  const marks = useWagent((state) => state.marks);
+  const projectNames = new Map(
+    projects.map((project) => [
+      scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
+      project.title,
+    ]),
+  );
+  const hostNames = new Map(hosts.map((host) => [host.environmentId, host.label]));
+  const matches = threadLinkMatcher(query);
+  const candidates = [
+    ...filterSearchableThreads(threads).map((thread) => ({
+      thread,
+      title: thread.title,
+      remote: false,
+      description: [
+        hostNames.get(thread.environmentId),
+        projectNames.get(scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId))),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    })),
+    ...(catalog?.rows ?? []).map(({ thread, project }) => ({
+      thread,
+      title: marks.get(thread.id)?.alias || thread.title,
+      remote: true,
+      description: ["WAgent", catalog?.label, project.title].join(" · "),
+    })),
+  ]
+    .filter(({ title, description }) => matches(title + " " + description))
+    .sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt));
+
+  function add({ thread, remote }: (typeof candidates)[number]) {
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    if (remote) {
+      const draft = useWagent.getState().drafts.get(thread.id);
+      if (!readWagentThread(ref) || draft?.status) return;
+      setDraft(thread.id, { text: appendExcerpt(draft?.text ?? "", selection) });
+      void openWagent(thread.id);
+    } else {
+      useComposerDraftStore.getState().addTerminalContexts(ref, [
+        {
+          ...selection,
+          id: randomUUID(),
+          threadId: thread.id,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+    }
+    onClose();
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Add to chat</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>Choose a draft. Only the selected output will be added. Nothing is sent yet.</T>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <pre className="mb-3 max-h-28 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
+            {selection.text}
+          </pre>
+          <Command
+            mode="none"
+            value={query}
+            onValueChange={setQuery}
+            aria-label={gt`Choose a thread`}
+          >
+            <CommandInput placeholder={gt`Search threads or projects...`} />
+            <CommandList className="max-h-72 overflow-y-auto">
+              {candidates.length === 0 && (
+                <div role="status" className="py-6 text-center text-sm text-muted-foreground">
+                  <T>No active threads found.</T>
+                </div>
+              )}
+              {candidates.slice(0, 100).map((item) => {
+                const key = scopedThreadKey(
+                  scopeThreadRef(item.thread.environmentId, item.thread.id),
+                );
+                return (
+                  <CommandItem
+                    key={key}
+                    value={key}
+                    disabled={item.remote && Boolean(drafts.get(item.thread.id)?.status)}
+                    onClick={() => add(item)}
+                  >
+                    <PickerRowContent
+                      icon={item.remote ? <WagentIcon /> : <MessageSquareIcon className="size-4" />}
+                      title={<span className="truncate">{item.title || gt`Untitled thread`}</span>}
+                      description={
+                        <span className="truncate text-xs text-muted-foreground">
+                          {item.description}
+                        </span>
+                      }
+                    />
+                  </CommandItem>
+                );
+              })}
+            </CommandList>
+          </Command>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}

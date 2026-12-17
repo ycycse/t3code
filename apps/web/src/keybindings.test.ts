@@ -164,7 +164,6 @@ const DEFAULT_BINDINGS = compile([
   },
   { shortcut: modShortcut("o", { shiftKey: true }), command: "chat.new" },
   { shortcut: modShortcut("n", { shiftKey: true }), command: "chat.newLocal" },
-  { shortcut: modShortcut("o"), command: "editor.openFavorite" },
   { shortcut: modShortcut("[", { shiftKey: true }), command: "thread.previous" },
   { shortcut: modShortcut("]", { shiftKey: true }), command: "thread.next" },
   {
@@ -196,6 +195,17 @@ const DEFAULT_BINDINGS = compile([
     whenAst: whenIdentifier("modelPickerOpen"),
   },
 ]);
+
+it("opens the file reader by default and reserves the extra modifier for external editors", () => {
+  const command = (altKey: boolean) =>
+    resolveShortcutCommand(
+      event({ key: "o", metaKey: true, altKey }),
+      DEFAULT_RESOLVED_KEYBINDINGS,
+      { platform: "MacIntel" },
+    );
+  assert.equal(command(false), "files.open");
+  assert.equal(command(true), "editor.openFavorite");
+});
 
 describe("thread undo shortcut", () => {
   it("leaves native undo alone inside text fields and terminals", () => {

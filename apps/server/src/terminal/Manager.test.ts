@@ -2010,6 +2010,125 @@ it.layer(
     }),
   );
 
+  it.effect("attaches by exact name and ends only the confirmed tmux session", () =>
+    Effect.gen(function* () {
+      const calls: (readonly string[])[] = [];
+      let response = "";
+      const { manager, ptyAdapter } = yield* createManager().pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(ProcessRunner.ProcessRunner, {
+          run: ({ command, args }) => {
+            expect(command).toBe("tmux");
+            const list = args?.[2] === "list-sessions";
+            if (list)
+              expect(args).toEqual([
+                "-L",
+                "default",
+                "list-sessions",
+                "-F",
+                "#{pid}:#{session_id}:#{session_created}\t#{session_attached}\t#{session_name}",
+                ";",
+                "list-clients",
+                "-F",
+                "client\t#{session_id}\t#{client_pid}",
+              ]);
+            else calls.push(args ?? []);
+            return Effect.succeed({
+              stdout: list
+                ? "91:$1:12\t0\tlab\n91:$2:13\t2\tlab notes\n91:$3:14\t1\t研发\nmissing\n91:$4:15\t0\tbad:target\nclient\t$2\t9000\nclient\t$3\t9123\n"
+                : response,
+              stderr: "",
+              code: ChildProcessSpawner.ExitCode(0),
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            });
+          },
+        }),
+      );
+      const sessions = yield* manager.listTmux;
+      expect(sessions).toEqual([
+        { name: "lab", identity: "91:$1:12", attached: false, workspaceTerminalIds: [] },
+        { name: "lab notes", identity: "91:$2:13", attached: true, workspaceTerminalIds: [] },
+        { name: "研发", identity: "91:$3:14", attached: true, workspaceTerminalIds: [] },
+      ]);
+      const detach = yield* manager.attachStream(
+        openInput({ threadId: "terminal-workspace", env: { T3CODE_TMUX_ATTACH: "lab" } }),
+        () => Effect.void,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(detach));
+      expect(ptyAdapter.spawnInputs[0]).toMatchObject({
+        shell: "tmux",
+        args: ["attach-session", "-t", "=lab"],
+      });
+      expect(ptyAdapter.spawnInputs[0]?.env.T3CODE_TMUX_ATTACH).toBeUndefined();
+      expect(ptyAdapter.processes[0]?.writes).toEqual([]);
+      // The client switched to a different session while its original name still exists.
+      const moved = yield* manager.listTmux;
+      expect(moved[0]?.workspaceTerminalIds).toEqual([]);
+      expect(moved[1]?.workspaceTerminalIds).toEqual([DEFAULT_TERMINAL_ID]);
+      expect(
+        yield* manager.endTmux({
+          name: "lab",
+          identity: "91:$1:12",
+          terminalId: DEFAULT_TERMINAL_ID,
+        }),
+      ).toBe(false);
+      const target = { name: "lab notes", identity: "91:$2:13", terminalId: DEFAULT_TERMINAL_ID };
+      for (const stale of [
+        { ...target, name: "lab" },
+        { ...target, name: "lab no" },
+        { ...target, identity: "91:$7:13" },
+        { ...target, identity: "92:$2:13" },
+        { ...target, identity: "91:$2:14" },
+      ]) {
+        expect(yield* manager.endTmux(stale)).toBe(false);
+      }
+      expect(calls).toHaveLength(0);
+      response = "stale\n";
+      expect(yield* manager.endTmux(target)).toBe(false);
+      response = "";
+      expect(yield* manager.endTmux(target)).toBe(true);
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toEqual([
+        "-L",
+        "default",
+        "if-shell",
+        "-F",
+        "-t",
+        "$2:",
+        "#{==:#{pid}:#{session_id}:#{session_created},91:$2:13}",
+        "kill-session -t '$2'",
+        "display-message -p stale",
+      ]);
+    }),
+  );
+
+  it.effect("reattaches a tmux workspace without replaying input into its foreground job", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const input = openInput({ env: { T3CODE_TMUX_SESSION: "research-1" } });
+      const detach = yield* manager.attachStream(input, () => Effect.void);
+      yield* manager.write({
+        threadId: input.threadId,
+        terminalId: input.terminalId,
+        data: "user input",
+      });
+      detach();
+      const again = yield* manager.attachStream(input, () => Effect.void);
+      yield* Effect.addFinalizer(() => Effect.sync(again));
+      expect(ptyAdapter.spawnInputs).toHaveLength(1);
+      expect(ptyAdapter.spawnInputs[0]).toMatchObject({
+        shell: "tmux",
+        args: ["new-session", "-A", "-s", "research-1"],
+      });
+      expect(ptyAdapter.spawnInputs[0]?.env.T3CODE_TMUX_SESSION).toBeUndefined();
+      expect(ptyAdapter.processes[0]?.writes).toEqual(["user input"]);
+    }),
+  );
+
   it.effect("preserves Windows Path casing when appending managed ACP binaries", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

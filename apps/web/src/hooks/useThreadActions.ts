@@ -1,3 +1,4 @@
+import { useWagent } from "../components/wagent/store";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   parseScopedThreadKey,
@@ -132,11 +133,16 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   }
 }
 
-function topOfPinnedRunOrderKey(): string | undefined {
+export function topOfPinnedRunOrderKey(): string | undefined {
   let firstKey: string | null = null;
   for (const shell of readThreadShells()) {
     if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
     if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
+  }
+  const { catalog, marks } = useWagent.getState();
+  for (const { thread } of catalog?.rows ?? []) {
+    const orderKey = marks.get(thread.id)?.pinOrderKey;
+    if (orderKey && (firstKey === null || orderKey < firstKey)) firstKey = orderKey;
   }
   return pinOrderKeyBetween(null, firstKey) ?? undefined;
 }

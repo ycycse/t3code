@@ -10,7 +10,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type ComponentProps } from "react";
 
 import { useIncrementalTimelineEntries } from "~/hooks/useIncrementalTimelineEntries";
 import { SideThreadsOpenContext } from "~/hooks/useSideThreadTrigger";
@@ -56,8 +56,6 @@ export function ReadOnlyThreadTimeline(props: {
   readonly children: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
 }) {
   const { threadKey, projection } = props;
-  const listRef = useRef<LegendListRef | null>(null);
-  const { resolvedTheme } = useTheme();
   // The rest is what ChatView derives from the same projection.
   const [projectQuestionHistory] = useState(() => createQuestionHistoryProjector());
   const items = projectQuestionHistory(projection);
@@ -76,6 +74,60 @@ export function ReadOnlyThreadTimeline(props: {
   const workStartedAt =
     deriveActiveWorkStartedAt(activityRun, runtime, null) ?? runlessWorkStartedAt;
   const runningRunId = runtime?.activeRunId ?? null;
+  return (
+    <StandaloneTimeline
+      threadKey={threadKey}
+      timelineEntries={entries}
+      isWorking={isWorking}
+      activeTurnStartedAt={workStartedAt}
+      latestRun={activityRun}
+      runningRunId={runningRunId}
+      runs={projection.runs}
+      onImageExpand={props.onImageExpand}
+      onFileOpen={props.onFileOpen}
+      onFileDownload={props.onFileOpen}
+      renderHtmlRender={props.renderHtmlRender}
+      turnItemSource={props.turnItemSource}
+      historyControls={props.historyControls}
+      footer={props.renderFooter?.(items) ?? null}
+      timestampFormat="locale"
+    >
+      {props.children}
+    </StandaloneTimeline>
+  );
+}
+
+// A client with its own transport can supply T3 timeline entries without acquiring a
+// local orchestration thread, permissions, or workspace actions.
+export function StandaloneTimeline({
+  threadKey,
+  children,
+  latestRun,
+  runningRunId,
+  timelineEntries,
+  ...timeline
+}: Pick<
+  ComponentProps<typeof MessagesTimeline>,
+  | "timelineEntries"
+  | "isWorking"
+  | "activeTurnStartedAt"
+  | "runs"
+  | "onImageExpand"
+  | "onFileOpen"
+  | "onFileDownload"
+  | "renderHtmlRender"
+  | "turnItemSource"
+  | "historyControls"
+  | "footer"
+  | "timestampFormat"
+> & {
+  readonly threadKey: string;
+  readonly latestRun: ReturnType<typeof deriveThreadActivityRun>;
+  readonly runningRunId: Parameters<typeof useTimelineFollow>[0]["activeRunningTurnId"];
+  readonly children: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
+}) {
+  const listRef = useRef<LegendListRef | null>(null);
+  const { resolvedTheme } = useTheme();
   const follow = useTimelineFollow({
     legendListRef: listRef,
     composerTimelineInset: 0,
@@ -85,9 +137,9 @@ export function ReadOnlyThreadTimeline(props: {
     isServerThread: false,
     serverProjection: null,
     threadStatus: "live",
-    activeActivityRun: activityRun,
+    activeActivityRun: latestRun,
     activeRunningTurnId: runningRunId,
-    timelineEntries: entries,
+    timelineEntries,
     timelineAnchorMessageId: null,
     setTimelineAnchor: ignore,
   });
@@ -97,28 +149,19 @@ export function ReadOnlyThreadTimeline(props: {
         <SideThreadsOpenContext value={false}>
           <MessagesTimeline
             listRef={listRef}
-            timelineEntries={entries}
-            isWorking={isWorking}
-            activeTurnStartedAt={workStartedAt}
-            latestRun={activityRun}
+            {...timeline}
+            timelineEntries={timelineEntries}
+            latestRun={latestRun}
             runningRunId={runningRunId}
             turnDiffSummaries={NO_TURN_DIFFS}
-            runs={projection.runs}
             routeThreadKey={threadKey}
             onOpenThread={ignore}
             supportsConversationRollback={false}
             onRevertToTurnCount={ignore}
             isRevertingCheckpoint={false}
-            onImageExpand={props.onImageExpand}
-            onFileOpen={props.onFileOpen}
-            onFileDownload={props.onFileOpen}
-            renderHtmlRender={props.renderHtmlRender}
-            turnItemSource={props.turnItemSource}
-            historyControls={props.historyControls}
             activeThreadEnvironmentId={NO_ENVIRONMENT_ID}
             markdownCwd={undefined}
             resolvedTheme={resolvedTheme}
-            timestampFormat="locale"
             workspaceRoot={undefined}
             anchorMessageId={null}
             onAnchorReady={ignore}
@@ -129,7 +172,6 @@ export function ReadOnlyThreadTimeline(props: {
             onIsAtEndChange={follow.onIsAtEndChangeStable}
             onViewportAttach={follow.attachTimelineViewport}
             onFooterGrow={follow.onTimelineFooterGrowStable}
-            footer={props.renderFooter?.(items) ?? null}
           />
         </SideThreadsOpenContext>
         {follow.showScrollToBottom ? (
@@ -140,7 +182,7 @@ export function ReadOnlyThreadTimeline(props: {
           />
         ) : null}
       </div>
-      {props.children({ scrollToEnd: () => follow.scrollToEnd(true) })}
+      {children({ scrollToEnd: () => follow.scrollToEnd(true) })}
     </>
   );
 }

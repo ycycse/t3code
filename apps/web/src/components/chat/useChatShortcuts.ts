@@ -34,6 +34,7 @@ export type ChatShortcutCommands = Partial<Record<KeybindingCommand, ChatShortcu
 /** Window-level commands the main chat still runs while focus is in its side chat pane. */
 const SIDE_CHAT_PANE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "rightPanel.toggle",
+  "files.open",
   "rightPanel.close",
   "rightPanel.toggleMaximized",
 ]);
@@ -207,6 +208,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     if (!command || (inSideChatPane && !SIDE_CHAT_PANE_COMMANDS.has(command))) return;
     if (isRightPanelShortcutBlockedByContextMenu(command)) return;
     const isBlockedByOpenLayer =
+      command === "files.open" ||
       command === "rightPanel.close" ||
       command === "rightPanel.toggle" ||
       command === "rightPanel.toggleMaximized" ||

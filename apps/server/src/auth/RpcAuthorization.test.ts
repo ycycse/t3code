@@ -73,6 +73,8 @@ describe("RPC authorization scopes", () => {
     }
     for (const method of [
       WS_METHODS.terminalAttach,
+      WS_METHODS.terminalListTmux,
+      WS_METHODS.terminalEndTmux,
       WS_METHODS.terminalOpen,
       WS_METHODS.terminalWrite,
       WS_METHODS.terminalResize,

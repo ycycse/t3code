@@ -1,3 +1,4 @@
+import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -27,7 +28,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -49,7 +50,20 @@ import {
   useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { RegistryContext } from "@effect/atom-react";
+import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { environmentSession } from "../state/session";
+import { terminalEnvironment } from "../state/terminal";
+import {
+  workspaceKey,
+  openWorkspaceTmux,
+  closingWorkspaceTabs,
+} from "./terminal/useTerminalWorkspace";
+import {
+  useEnvironmentIdentities,
+  useEnvironmentMachines,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -57,6 +71,9 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
+import { useWagent } from "./wagent/store";
+import { projectCatalog } from "./wagent/adapter";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
@@ -109,6 +126,397 @@ function project(id: string): Project {
     scripts: [],
   };
 }
+
+it("selects a tmux search result by keyboard, reuses its tab and skips a pending detach", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const environmentId = EnvironmentId.make("tmux-test");
+  const key = workspaceKey(environmentId);
+  stack.defer(() => localStorage.removeItem(key));
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [
+        environmentSession.sessionStateAtom(environmentId),
+        AsyncResult.success({ authenticated: true, permissions: ["terminal:operate"] }),
+        { skipInitialRun: true },
+      ],
+      [
+        terminalEnvironment.listTmux({ environmentId, input: {} }),
+        AsyncResult.success([
+          { name: "lab", attached: false },
+          { name: "lab-notes", identity: "10:$1:20", attached: true },
+        ]),
+        { skipInitialRun: true },
+      ],
+    ],
+  });
+  stack.defer(() => registry.dispose());
+  vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  stack.defer(() => vi.mocked(usePrimaryEnvironmentId).mockRestore());
+  stack.defer(registry.mount(environmentSession.sessionStateAtom(environmentId)));
+  stack.defer(registry.mount(terminalEnvironment.listTmux({ environmentId, input: {} })));
+  const local = project("local");
+  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    { ...threadShell(local.id, 1), title: "lab chat" },
+  ]);
+  openWorkspaceTmux(environmentId, "lab-notes", "create-or-attach");
+  const read = () =>
+    JSON.parse(localStorage.getItem(key)!) as {
+      active: string;
+      tabs: { id: string; tmux: string }[];
+    };
+  const id = read().active;
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <ConfirmDialogHost />
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    </RegistryContext>,
+  );
+  const end = screen.getByRole("button", { name: "End tmux session", exact: true });
+  await userEvent.click(end);
+  const confirm = page.getByRole("alertdialog");
+  await expect
+    .element(confirm.getByText('End tmux session "lab-notes"?', { exact: true }))
+    .toBeVisible();
+  await expect.element(confirm.getByText(/Running jobs may stop/)).toBeVisible();
+  await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+  await expect.element(confirm).not.toBeInTheDocument();
+  expect(read().active).toBe(id);
+  await expect.element(screen.getByRole("button", { name: /lab-notes/ })).toBeVisible();
+  const search = screen.getByRole("combobox", { name: "Search threads" });
+  await userEvent.click(search);
+  await userEvent.keyboard("lab{ArrowDown}");
+  const choice = screen.getByRole("option", { name: /lab-notes/ });
+  await expect.element(choice).toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByRole("option", { name: /lab chat/ })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(search).toHaveValue("");
+  expect(screen.router!.state.location.pathname).toBe("/terminal");
+  expect(read()).toMatchObject({ active: id, tabs: [{ id, tmux: "lab-notes", attachOnly: true }] });
+  closingWorkspaceTabs.add(id);
+  stack.defer(() => closingWorkspaceTabs.delete(id));
+  await userEvent.click(screen.getByRole("button", { name: /lab-notes/ }));
+  const reopened = read();
+  expect(reopened.active).not.toBe(id);
+  expect(reopened.tabs).toMatchObject([
+    { id: reopened.active, tmux: "lab-notes", attachOnly: true },
+  ]);
+});
+
+it("excludes WAgent from a local project search until the user opens the WAgent entry", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const previous = useUiStateStore.getState().sidebarProjectScopeKeys;
+  stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(previous));
+  stack.defer(() => useWagent.setState(useWagent.getInitialState(), true));
+  using _desktop = stubGlobal("desktopBridge", {
+    wagent: vi.fn(async () => ({
+      type: "options",
+      options: { accounts: [], workspaces: [], defaultCwd: "/remote" },
+    })),
+    getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+    getLocalEnvironmentBootstraps: () => [],
+    getLocalEnvironmentEnabled: () => false,
+  });
+  const local = project("local");
+  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([]);
+  useUiStateStore.getState().setSidebarProjectScopeKeys([derivePhysicalProjectKey(local)]);
+  useWagent.setState({
+    connection: "demo",
+    selected: "s",
+    catalog: projectCatalog("demo", {
+      projects: [
+        {
+          id: "r",
+          name: "Remote",
+          path: "/remote",
+          sessions: [{ id: "s", title: "Remote example", archived: false }],
+        },
+      ],
+    }),
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  await expect.element(screen.getByText("Remote example")).not.toBeInTheDocument();
+  const search = screen.getByRole("combobox", { name: "Search threads" });
+  await search.fill("Remote example");
+  await expect
+    .element(screen.getByRole("option", { name: /Remote example/ }))
+    .not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "New WAgent session" }));
+  expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([
+    derivePhysicalProjectKey(local),
+  ]);
+  await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Shared sessions" }));
+  await expect.element(screen.getByText("Remote example")).toBeVisible();
+  expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+  await expect.element(search).toHaveValue("");
+});
+
+it.each(["reorder", "settle and pin"])(
+  "interleaves WAgent and local cards for %s",
+  async (operation) => {
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    stack.defer(() => useWagent.setState(useWagent.getInitialState(), true));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const wagent = vi.fn();
+    const showContextMenu = vi
+      .fn()
+      .mockResolvedValueOnce("settle")
+      .mockResolvedValueOnce("unsettle");
+    using _desktop = stubGlobal("desktopBridge", {
+      wagent,
+      showContextMenu,
+      getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+      getLocalEnvironmentBootstraps: () => [],
+      getLocalEnvironmentEnabled: () => false,
+    });
+    const local = project("Local");
+    const originalConfigs = vi.mocked(useServerConfigs).getMockImplementation()!;
+    stack.defer(() => vi.mocked(useServerConfigs).mockImplementation(originalConfigs));
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          local.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    const createdAt = new Date(1700000000000).toISOString();
+    vi.mocked(useProjects).mockReturnValue([local]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      { ...threadShell(local.id, 1), title: "Local card", createdAt, updatedAt: createdAt },
+      {
+        ...threadShell(local.id, 2),
+        title: "Already settled",
+        settledAt: createdAt,
+        settledOverride: "settled",
+      },
+    ]);
+    useWagent.setState({
+      connection: "c",
+      selected: "thread-1",
+      catalog: projectCatalog("c", {
+        projects: [
+          {
+            id: "remote",
+            name: "Remote",
+            path: "/remote",
+            sessions: [
+              { id: "thread-1", title: "Newer shared", archived: false, updatedAt: 1700001000 },
+              { id: "older", title: "Older shared", archived: false, updatedAt: 1699999000 },
+            ],
+          },
+        ],
+      }),
+    });
+    if (operation === "reorder") {
+      const style = document.createElement("style");
+      style.textContent = appCss;
+      document.head.append(style);
+      stack.defer(() => style.remove());
+    }
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const rows = () =>
+      Array.from(screen.container.querySelectorAll('[data-testid="sidebar-row-card"]'), (row) =>
+        row.getAttribute("aria-label"),
+      );
+    const order = [
+      expect.stringContaining("Newer shared"),
+      expect.stringContaining("Local card"),
+      expect.stringContaining("Older shared"),
+    ];
+    await expect.poll(rows).toEqual(order);
+    expect(screen.container.querySelector('[data-sidebar-row="shelf:wagent"]')).toBeNull();
+    if (operation === "reorder") {
+      const older = screen.getByRole("button", { name: /Older shared/ });
+      const drag = older.element();
+      const pointer = (type: string, y: number) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 77,
+          isPrimary: true,
+          button: 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: drag.getBoundingClientRect().x + 30,
+          clientY: y,
+        });
+
+      const start = drag.getBoundingClientRect().y + 20;
+      await act(async () => {
+        drag.dispatchEvent(pointer("pointerdown", start));
+        document.dispatchEvent(pointer("pointermove", start - 10));
+      });
+      await expect.poll(() => drag.closest(".z-20") !== null).toBeTruthy();
+      const y =
+        screen
+          .getByRole("button", { name: /Local card/ })
+          .element()
+          .getBoundingClientRect().y + 5;
+      await act(async () => {
+        document.dispatchEvent(pointer("pointermove", y));
+      });
+      await act(async () => {
+        document.dispatchEvent(pointer("pointerup", y));
+      });
+      await expect.poll(() => useWagent.getState().marks.get("older")?.activeOrderKey).toBeTruthy();
+      await expect.poll(rows).toEqual([order[0], order[2], order[1]]);
+      expect(wagent).not.toHaveBeenCalled();
+      return;
+    }
+    const remote = screen.getByRole("button", { name: /Newer shared/ });
+    const shelf = () =>
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]')!;
+    const expanded = shelf().getAttribute("aria-expanded") === "true";
+    if (expanded) await userEvent.click(shelf());
+    await userEvent.hover(remote);
+    await userEvent.click(remote.getByRole("button", { name: "Settle thread" }));
+    await expect.poll(rows).toEqual(order.slice(1));
+    expect(shelf().textContent).toContain("2");
+    await userEvent.click(shelf());
+    await expect.element(screen.getByText("Already settled")).toBeVisible();
+    await expect.element(remote).toHaveAttribute("data-sidebar-parent", "shelf:settled");
+    expect(remote.element().querySelector('img[src*="will-symbol"]')).toBeTruthy();
+    await userEvent.hover(remote);
+    await userEvent.click(remote.getByRole("button", { name: "Un-settle thread" }));
+    await expect.poll(rows).toEqual(order);
+    expect(shelf().textContent).toContain("1");
+    const contextMenu = (target: Element) =>
+      target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    contextMenu(remote.element());
+    await expect.poll(rows).toEqual(order.slice(1));
+    const search = screen.getByRole("combobox", { name: "Search threads" });
+    await search.fill("Newer shared");
+    const option = screen.getByRole("option", { name: /Newer shared/ });
+    await expect.element(option).toBeVisible();
+    contextMenu(option.element());
+    await expect.poll(() => useWagent.getState().marks.get("thread-1")?.settledAt).toBeNull();
+    expect(showContextMenu.mock.calls[0]![0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "pin" }),
+        expect.objectContaining({ id: "snooze" }),
+        expect.objectContaining({ id: "settle" }),
+        expect.objectContaining({ id: "rename" }),
+      ]),
+    );
+    expect(showContextMenu.mock.calls[1]![0]).toContainEqual(
+      expect.objectContaining({ id: "unsettle" }),
+    );
+    await search.fill("");
+    await expect.poll(rows).toEqual(order);
+    showContextMenu.mockResolvedValueOnce("pin");
+    const older = screen.getByRole("button", { name: /Older shared/ });
+    contextMenu(older.element());
+    await expect.poll(rows).toEqual([order[2], order[0], order[1]]);
+    const unpin = older.getByRole("button", { name: "Unpin thread" });
+    await expect.element(unpin).toBeVisible();
+    (unpin.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => useWagent.getState().marks.get("older")?.pinnedAt).toBeNull();
+    await expect.element(unpin).not.toBeInTheDocument();
+    await expect.poll(rows).toEqual(order);
+    expect(wagent).not.toHaveBeenCalled();
+    if (!expanded) await userEvent.click(shelf());
+  },
+);
+
+it("uses the project slot for a named local device even when CodeDev already has an icon", async () => {
+  using stack = new DisposableStack();
+  const previous = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previous));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const local = {
+    ...project("CodeDev"),
+    projectIcon: { kind: "monogram", color: "blue", text: "C" } as const,
+  };
+  const ssh = { ...project("ServerRepo"), environmentId: EnvironmentId.make("ssh") };
+  const mac = "My MacBook Pro";
+  vi.mocked(useProjects).mockReturnValue([local, ssh]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    {
+      ...threadShell(local.id, 1),
+      title: "Unspecified Test Request",
+      branch: null,
+      worktreePath: null,
+    },
+    {
+      ...threadShell(ssh.id, 2),
+      environmentId: ssh.environmentId,
+      title: "Remote job",
+      branch: null,
+      worktreePath: null,
+    },
+  ]);
+  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+    { environmentId: local.environmentId, label: mac },
+    { environmentId: ssh.environmentId, label: "Build server" },
+  ]);
+  vi.mocked(useEnvironmentMachines).mockReturnValue(
+    new Map([
+      [local.environmentId, "laptop"],
+      [ssh.environmentId, "server"],
+    ]),
+  );
+  using _desktop = stubGlobal("desktopBridge", {
+    getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+    getLocalEnvironmentBootstraps: () => [],
+    getLocalEnvironmentEnabled: () => false,
+  });
+  const registry = AtomRegistry.make();
+  stack.defer(() => registry.dispose());
+  registry.set(hostEnvironmentIdAtom, local.environmentId);
+  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+  stack.defer(() => vi.mocked(useEnvironmentMachines).mockRestore());
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    </RegistryContext>,
+  );
+  const card = screen.container.querySelector<HTMLElement>(
+    '[data-thread-item$="thread-1"] [data-testid="sidebar-row-card"] > div',
+  )!;
+  expect(card.children).toHaveLength(2);
+  const firstLine = card.children[0]!;
+  expect(firstLine.textContent).toContain("CodeDev");
+  expect(firstLine.querySelector(".lucide-laptop")).toBeTruthy();
+  expect(card.querySelector('[data-slot="project-monogram"]')).toBeNull();
+  expect(card.textContent).not.toContain(mac);
+  expect(card.querySelectorAll(".lucide-laptop")).toHaveLength(1);
+  expect(card.children[1]?.textContent).toContain("Unspecified Test Request");
+  const other = screen.container.querySelector('[data-thread-item$="thread-2"]')!;
+  expect(other.textContent).toContain("Build server");
+  expect(other.querySelector(".lucide-laptop")).toBeNull();
+  const search = screen.getByRole("combobox", { name: "Search threads" });
+  await search.fill("Unspecified Test Request");
+  const result = screen.getByRole("option", { name: /Unspecified Test Request/ });
+  await expect.element(result).toBeVisible();
+  expect(result.element().querySelector(".lucide-laptop")).toBeTruthy();
+});
 
 describe("sidebar header new thread", () => {
   it.each([

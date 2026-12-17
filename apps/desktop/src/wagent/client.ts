@@ -1,0 +1,619 @@
+import {
+  WagentCatalog,
+  WagentCreated,
+  WagentSessionOptions,
+  WagentErrorCode,
+  WagentDetail,
+  WagentHistory,
+  WagentProcessPage,
+  WAGENT_PROCESS_PAGE_SIZE,
+  WagentRuntimeOptions,
+  wagentActions,
+  wagentApprovalChoices,
+  wagentQuestionResponse,
+  wagentCanReview,
+  wagentIsCodex,
+  wagentCanSend,
+  type WagentRequest,
+  type WagentResponse,
+} from "@t3tools/contracts";
+import * as NodeUtil from "node:util";
+import * as Schema from "effect/Schema";
+import { settingsOutcome, validSettings } from "./runtime.ts";
+
+const decodeCatalog = Schema.decodeUnknownSync(WagentCatalog);
+const decodeOptions = Schema.decodeUnknownSync(WagentSessionOptions);
+const decodeCreated = Schema.decodeUnknownSync(WagentCreated);
+const decodeStatus = Schema.decodeUnknownSync(
+  Schema.Struct({
+    requestId: Schema.String,
+    action: Schema.Literal("create"),
+    status: Schema.String,
+    sessionId: Schema.optional(Schema.String),
+    error: Schema.optional(Schema.String),
+    effect: Schema.optional(Schema.String),
+  }),
+);
+const sessionsPath = "/api/wagent/sessions";
+const decodeDetail = Schema.decodeUnknownSync(WagentDetail);
+const decodeProcess = Schema.decodeUnknownSync(WagentProcessPage);
+const decodeHistory = Schema.decodeUnknownSync(WagentHistory);
+const decodeReceipt = Schema.decodeUnknownSync(Schema.Struct({ turnId: Schema.NonEmptyString }));
+const decodeSupplement = Schema.decodeUnknownSync(
+  Schema.Struct({
+    kind: Schema.Literal("native-supplement"),
+    threadId: Schema.String,
+    requestId: Schema.String,
+    turnId: Schema.String,
+    status: Schema.String,
+    effect: Schema.optional(Schema.String),
+    delivery: Schema.optional(Schema.String),
+    actualTurnId: Schema.optional(Schema.String.check(Schema.isUUID())),
+  }),
+);
+const decodeQueued = Schema.decodeUnknownSync(
+  Schema.Struct({ queued: Schema.Struct({ id: Schema.NonEmptyString }) }),
+);
+const decodeRuntime = Schema.decodeUnknownSync(WagentRuntimeOptions);
+const decodeResolution = Schema.decodeUnknownSync(
+  Schema.Struct({
+    interactionId: Schema.NonEmptyString,
+    status: Schema.Literal("resolved"),
+  }),
+);
+const decodeSetting = Schema.decodeUnknownSync(
+  Schema.Struct({
+    requestId: Schema.String,
+    threadId: Schema.String,
+    status: Schema.String,
+    modelId: Schema.optional(Schema.String),
+    permission: Schema.optional(Schema.String),
+    effort: Schema.optional(Schema.String),
+  }),
+);
+const decodeContext = Schema.decodeUnknownSync(
+  Schema.Struct({ draftScope: Schema.NonEmptyString }),
+);
+
+type Failure = Extract<WagentResponse, { type: "error" }>;
+type Connection = {
+  id: string;
+  origin: string;
+  cookie: string;
+  scope: string;
+  stop: AbortController;
+  watch?: AbortController;
+  responding: Set<string>;
+};
+class RequestFailed extends Schema.TaggedError<RequestFailed>()("WagentRequestFailed", {
+  code: WagentErrorCode,
+}) {}
+const isRequestFailure = Schema.is(RequestFailed);
+const requestFailed = (code: Failure["code"]) => new RequestFailed({ code });
+
+function creationFailure(code: unknown) {
+  switch (code) {
+    case "ACCOUNT_UNAVAILABLE":
+    case "AUTO_ACCOUNT_UNAVAILABLE":
+    case "ACCOUNT_CONCURRENCY_LIMIT":
+      return requestFailed("account");
+    case "DIRECTORY_UNAVAILABLE":
+      return requestFailed("directory");
+    case "INVALID_REQUEST":
+    case "INVALID_ORIGIN":
+      return requestFailed("rejected");
+    default:
+      return requestFailed("createUnknown");
+  }
+}
+
+function originOf(address: string) {
+  if (!URL.canParse(address)) throw requestFailed("address");
+  const url = new URL(address);
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.pathname !== "/" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    /[\s\\]/u.test(address)
+  )
+    throw requestFailed("address");
+  return url.origin;
+}
+
+async function request(
+  client: Connection,
+  path: string,
+  body?: object,
+  timeout = 15000,
+  signal?: AbortSignal,
+) {
+  // oxlint-disable-next-line effecttsgo/global-fetch -- use Node response headers.getSetCookie and a cancelable Web Stream in Electron main
+  const response = await fetch(client.origin + path, {
+    method: body ? "POST" : "GET",
+    redirect: "error",
+    headers: {
+      ...(body && { "Content-Type": "application/json", Origin: client.origin }),
+      ...(client.cookie && { Cookie: client.cookie }),
+      ...(client.scope && { "X-Wagent-Draft-Scope": client.scope }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
+    signal: AbortSignal.any([
+      client.stop.signal,
+      AbortSignal.timeout(timeout),
+      ...(signal ? [signal] : []),
+    ]),
+  });
+  if (!response.ok) {
+    if (path === sessionsPath && response.status !== 401) {
+      const value = await response.json();
+      throw creationFailure(value?.error);
+    }
+    await response.body?.cancel();
+    if (response.status === 401) throw requestFailed(client.cookie ? "expired" : "credentials");
+    if (response.status === 409) throw requestFailed("conflict");
+    if (response.status >= 400 && response.status < 500) throw requestFailed("rejected");
+    throw requestFailed("unavailable");
+  }
+  return response;
+}
+
+async function createSession(
+  client: Connection,
+  input: Extract<WagentRequest, { op: "create" | "creationStatus" }>,
+): Promise<WagentResponse> {
+  const { requestId } = input;
+  try {
+    if (input.op === "create") {
+      const { harness, ...params } = input.params;
+      if (!params.cwd.trim() || (harness === "deepseek" && params.accountId === "auto"))
+        throw requestFailed("rejected");
+      const response = await request(
+        client,
+        sessionsPath,
+        {
+          requestId,
+          ...params,
+          ...(harness !== "codex" && { harness }),
+        },
+        60000,
+      );
+      return { type: "created", ...decodeCreated(await response.json()) };
+    }
+    const response = await request(client, "/api/wagent/requests/" + requestId);
+    const receipt = decodeStatus(await response.json());
+    if (receipt.requestId !== requestId) throw requestFailed("createUnknown");
+    if (receipt.status === "failed") {
+      // A failed launch can still leave a registered, recoverable session.
+      if (receipt.error === "CREATE_FAILED" && receipt.sessionId)
+        return { type: "created", ...decodeCreated({ ...receipt, status: "stopped" }) };
+      if (receipt.effect === "notDispatched") return { type: "error", code: "rejected" };
+      return { type: "error", code: creationFailure(receipt.error).code };
+    }
+    return { type: "created", ...decodeCreated(receipt) };
+  } catch (error) {
+    if (isRequestFailure(error) && (error.code === "expired" || input.op === "create")) throw error;
+    return { type: "error", code: "createUnknown" };
+  }
+}
+
+async function catalog(client: Connection): Promise<WagentCatalog> {
+  const response = await request(client, "/api/catalog");
+  const { projects } = decodeCatalog(await response.json());
+  return {
+    projects: projects
+      .map((project) => ({
+        ...project,
+        sessions: project.sessions.filter((session) => !session.archived),
+      }))
+      .filter((project) => project.sessions.length),
+  };
+}
+
+const sessionPath = (id: string) => "/api/nodes/wagent-local/sessions/" + encodeURIComponent(id);
+
+async function processPage(client: Connection, input: Extract<WagentRequest, { op: "process" }>) {
+  const { sessionId, turnId, groupId, revision, page } = input;
+  const params = new URLSearchParams({
+    revision,
+    group: groupId,
+    ...(page === "latestCommentary"
+      ? { kinds: "commentary", tail: "1", limit: "1" }
+      : { offset: String(page), limit: String(WAGENT_PROCESS_PAGE_SIZE) }),
+  });
+  const response = await request(
+    client,
+    sessionPath(sessionId) + "/turns/" + encodeURIComponent(turnId) + "/process?" + params,
+  );
+  const result = decodeProcess(await response.json());
+  if (
+    result.sessionId !== sessionId ||
+    result.turnId !== turnId ||
+    result.groupId !== groupId ||
+    result.revision !== revision ||
+    !result.entries.length ||
+    result.offset + result.entries.length > result.total ||
+    (page === "latestCommentary"
+      ? result.offset !== result.total - 1 || result.entries[0]?.kind !== "commentary"
+      : result.offset !== page)
+  )
+    throw requestFailed("conflict");
+  return result;
+}
+
+async function detail(client: Connection, id: string) {
+  const response = await request(client, sessionPath(id) + "?fresh=1");
+  const value = decodeDetail(await response.json());
+  if (value.id !== id) throw requestFailed("conflict");
+  return value;
+}
+
+// One bounded wait per visible session. Events invalidate the snapshot; they never submit input.
+async function watch(client: Connection, path: string, busy: boolean): Promise<WagentResponse> {
+  client.watch?.abort();
+  const controller = new AbortController();
+  client.watch = controller;
+  try {
+    const response = await request(client, path, undefined, busy ? 4000 : 20000, controller.signal);
+    const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+    if (!reader || !response.headers.get("content-type")?.startsWith("text/event-stream"))
+      throw requestFailed("invalid");
+    try {
+      let tail = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return { type: "timeout" };
+        tail += value;
+        if (/(?:^|\n)event: *change\r?\n/u.test(tail)) return { type: "changed" };
+        tail = tail.slice(-64);
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+  } catch (error) {
+    if (controller.signal.aborted) return { type: "closed" };
+    if (error instanceof Error && error.name === "TimeoutError") return { type: "timeout" };
+    throw error;
+  } finally {
+    if (client.watch === controller) delete client.watch;
+  }
+}
+
+async function runtimeOptions(client: Connection, path: string, generation: string) {
+  const response = await request(client, path + "/runtime-options");
+  const options = decodeRuntime(await response.json());
+  if (options.expectedGeneration !== generation) throw requestFailed("conflict");
+  return options;
+}
+
+async function control(
+  client: Connection,
+  input: Extract<WagentRequest, { op: "control" | "runtime" }>,
+  path: string,
+): Promise<WagentResponse> {
+  const current = await detail(client, input.sessionId);
+  const allowed = wagentActions(current);
+  if (
+    current.wagentShared?.generation !== input.generation ||
+    current.wagentNativeSessionId !== input.nativeId
+  )
+    throw requestFailed("conflict");
+  if (input.op === "runtime") {
+    if (!allowed.runtime) throw requestFailed("rejected");
+    return { type: "runtime", options: await runtimeOptions(client, path, input.generation) };
+  }
+  const {
+    change,
+    requestId,
+    generation: expectedGeneration,
+    nativeId: expectedThreadId,
+    turnId: expectedTurnId,
+  } = input;
+  if ((current.interaction?.activeTurnId ?? null) !== expectedTurnId)
+    throw requestFailed("conflict");
+  const target = { requestId, expectedGeneration, expectedThreadId, expectedTurnId };
+  const url = path + "/" + change.kind;
+  const post = async (body: object) => (await request(client, url, body)).json();
+  if (change.kind === "run-settings") {
+    if (
+      !allowed.runtime ||
+      !validSettings(await runtimeOptions(client, path, expectedGeneration), change.settings)
+    )
+      throw requestFailed("rejected");
+  }
+  try {
+    if (change.kind === "run-settings") {
+      const body = { ...target, settings: change.settings };
+      const result = settingsOutcome(await post(body), body);
+      return result === "applied" ||
+        result === "nextTurn" ||
+        result === "modeNextTurn" ||
+        result === "permissionsNextTurn"
+        ? { type: "controlled", result }
+        : { type: "error", code: result };
+    }
+    if (change.kind === "respond") {
+      const interactionId = change.approval.id;
+      const item = current.interaction?.pending.find((p) => p.id === interactionId);
+      if (
+        !item ||
+        !("kind" in item) ||
+        !wagentCanReview(current, item) ||
+        !NodeUtil.isDeepStrictEqual(item, change.approval)
+      )
+        throw requestFailed("conflict");
+      const codex = wagentIsCodex(current);
+      const response =
+        item.kind === "userInput" && "answers" in change
+          ? wagentQuestionResponse(current, item, change.answers)
+          : item.kind !== "userInput" && "choice" in change
+            ? wagentApprovalChoices(item, codex).find((c) => c.id === change.choice)?.response
+            : null;
+      if (!response) throw requestFailed("rejected");
+      const receipt = decodeResolution(
+        await post({
+          ...(codex ? { expectedGeneration } : target),
+          interactionId,
+          response,
+        }),
+      );
+      if (receipt.interactionId !== interactionId) throw requestFailed("controlUnknown");
+      return { type: "controlled", result: "resolved" };
+    }
+    if (change.kind === "interrupt") {
+      if (!expectedTurnId || !allowed.interrupt) throw requestFailed("conflict");
+      const receipt = decodeReceipt(
+        await post({
+          turnId: expectedTurnId,
+          ...(wagentIsCodex(current) ? { expectedGeneration, expectedThreadId } : target),
+        }),
+      );
+      if (receipt.turnId !== expectedTurnId) throw requestFailed("controlUnknown");
+      return { type: "controlled", result: "interrupted" };
+    }
+    const [field, enabled, choices] =
+      change.kind === "set-model"
+        ? (["modelId", allowed.model, current.wagentModelState?.availableModels] as const)
+        : change.kind === "set-effort"
+          ? (["effort", allowed.effort, current.wagentEffortState?.availableEfforts] as const)
+          : ([
+              "permission",
+              allowed.permission,
+              current.wagentPermissionState?.availablePermissions,
+            ] as const);
+    if (
+      current.revision !== input.revision ||
+      !enabled ||
+      (change.kind === "set-permission" &&
+        change.previousPermission !== current.wagentPermissionState?.currentPermission)
+    )
+      throw requestFailed("conflict");
+    if (!choices?.some((item) => item.id === change.value)) throw requestFailed("rejected");
+    const receipt = decodeSetting(
+      await post({
+        ...target,
+        expectedRevision: input.revision,
+        [field]: change.value,
+        ...(change.kind === "set-permission" && { previousPermission: change.previousPermission }),
+      }),
+    );
+    if (
+      receipt.requestId !== requestId ||
+      receipt.threadId !== expectedThreadId ||
+      receipt.status !== "completed" ||
+      receipt[field] !== change.value
+    )
+      throw requestFailed("controlUnknown");
+    return { type: "controlled", result: "applied" };
+  } catch (error) {
+    if (isRequestFailure(error) && error.code !== "unavailable") throw error;
+    return { type: "error", code: "controlUnknown" };
+  }
+}
+
+async function send(
+  client: Connection,
+  input: Extract<WagentRequest, { op: "send" }>,
+  path: string,
+): Promise<WagentResponse> {
+  if (!input.text.trim() || Buffer.byteLength(input.text) > 256 * 1024)
+    throw requestFailed("rejected");
+  const current = await detail(client, input.sessionId);
+  const { followUp } = input;
+  const supplement = followUp?.action === "supplement";
+  const external = !wagentIsCodex(current);
+  const checkRevision = !followUp || (external && followUp.action === "queue");
+  if (
+    (followUp
+      ? !wagentActions(current)[followUp.action] ||
+        current.interaction?.activeTurnId !== followUp.turnId
+      : !wagentCanSend(current)) ||
+    (checkRevision && current.revision !== input.revision) ||
+    current.wagentShared?.generation !== input.generation ||
+    (current.wagentNativeSessionId ?? null) !== input.nativeId
+  )
+    throw requestFailed("conflict");
+  try {
+    const response = await request(
+      client,
+      path + "/" + (supplement ? "steer" : (followUp?.action ?? "send")),
+      {
+        text: input.text,
+        ...(supplement && { allowNextTurn: true }),
+        clientMessageId: input.clientMessageId,
+        ...(checkRevision && { expectedRevision: input.revision }),
+        expectedGeneration: input.generation,
+        ...(input.nativeId && { expectedThreadId: input.nativeId }),
+        ...((followUp || external) && { expectedTurnId: followUp?.turnId ?? null }),
+      },
+      30000,
+    );
+    if (followUp?.action === "queue")
+      return { type: "queued", id: decodeQueued(await response.json()).queued.id };
+    if (supplement) {
+      const receipt = decodeSupplement(await response.json());
+      if (
+        receipt.requestId !== input.clientMessageId ||
+        receipt.turnId !== followUp.turnId ||
+        receipt.threadId !== input.nativeId
+      )
+        throw requestFailed("uncertain");
+      if (receipt.status === "failed" && receipt.effect === "notDispatched")
+        throw requestFailed("rejected");
+      if (
+        receipt.status !== "completed" ||
+        receipt.delivery !== "confirmed" ||
+        !receipt.actualTurnId
+      )
+        throw requestFailed("uncertain");
+      return { type: "sent", turnId: receipt.actualTurnId };
+    }
+    const { turnId } = decodeReceipt(await response.json());
+    if (followUp && turnId !== followUp.turnId) throw requestFailed("uncertain");
+    return { type: "sent", turnId };
+  } catch (error) {
+    if (isRequestFailure(error) && error.code !== "unavailable") throw error;
+    return { type: "error", code: "uncertain" };
+  }
+}
+
+export type WagentWebLogin = Pick<Connection, "id" | "origin" | "cookie" | "stop">;
+export function createWagentClient(
+  openWeb?: (login: WagentWebLogin, sessionId?: string) => Promise<void>,
+) {
+  let active: Connection | undefined;
+  let loginVersion = 0;
+  return async (input: WagentRequest): Promise<WagentResponse> => {
+    try {
+      if (input.op === "login") {
+        const version = ++loginVersion;
+        const client: Connection = {
+          // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- opaque per-login handle generated inside the Promise-based desktop client
+          id: crypto.randomUUID(),
+          origin: originOf(input.origin),
+          cookie: "",
+          scope: "",
+          responding: new Set(),
+          stop: new AbortController(),
+        };
+        const response = await request(client, "/auth/login", {
+          username: input.username,
+          password: input.password,
+        });
+        await response.body?.cancel();
+        const cookie = response.headers
+          .getSetCookie()
+          .find((item) => item.startsWith("codex_hub_session="));
+        if (!cookie || (/;\s*Secure(?:;|$)/iu.test(cookie) && !client.origin.startsWith("https:")))
+          throw requestFailed("invalid");
+        client.cookie = cookie.split(";")[0]!;
+        const context = await request(client, "/api/auth/context");
+        client.scope = decodeContext(await context.json()).draftScope;
+        const projects = await catalog(client);
+        if (version !== loginVersion) throw requestFailed("expired");
+        active?.stop.abort();
+        active = client;
+        return {
+          type: "connected",
+          origin: client.origin,
+          connection: client.id,
+          catalog: projects,
+        };
+      }
+      const client = active;
+      if (!client || client.id !== input.connection) throw requestFailed("expired");
+      if (input.op === "unwatch") {
+        client.watch?.abort();
+        return { type: "closed" };
+      }
+      if (input.op === "logout") {
+        ++loginVersion;
+        active = undefined;
+        client.stop.abort();
+        await request({ ...client, stop: new AbortController() }, "/auth/logout", {}, 5000);
+        return { type: "closed" };
+      }
+      if (input.op === "catalog") return { type: "catalog", catalog: await catalog(client) };
+      if (input.op === "openWeb") {
+        if (!openWeb) throw requestFailed("unavailable");
+        await openWeb(client, input.sessionId);
+        return { type: "webOpened" };
+      }
+      if (input.op === "options") {
+        const query = new URLSearchParams();
+        if (input.harness !== "codex") query.set("harness", input.harness);
+        if (input.source) query.set("source", input.source);
+        const response = await request(
+          client,
+          "/api/wagent/new-session-options" + (query.size ? "?" + query : ""),
+        );
+        return { type: "options", options: decodeOptions(await response.json()) };
+      }
+      if (input.op === "create" || input.op === "creationStatus")
+        return await createSession(client, input);
+      if (input.op === "process")
+        return { type: "process", page: await processPage(client, input) };
+      if (input.op === "detail")
+        return { type: "detail", detail: await detail(client, input.sessionId) };
+      if (
+        input.op === "history" ||
+        input.op === "watch" ||
+        input.op === "send" ||
+        input.op === "runtime" ||
+        input.op === "control"
+      ) {
+        const path = sessionsPath + "/" + encodeURIComponent(input.sessionId);
+        if (input.op === "control" && input.change.kind === "respond") {
+          // Lock before the fresh read so concurrent clicks cannot both validate stale data.
+          const key = JSON.stringify([input.sessionId, input.generation, input.change.approval.id]);
+          if (client.responding.has(key)) throw requestFailed("conflict");
+          client.responding.add(key);
+          try {
+            return await control(client, input, path);
+          } finally {
+            client.responding.delete(key);
+          }
+        }
+        if (input.op === "runtime" || input.op === "control")
+          return await control(client, input, path);
+        if (input.op === "send") return await send(client, input, path);
+        if (input.op === "watch")
+          return await watch(
+            client,
+            path + "/events?generation=" + encodeURIComponent(input.generation),
+            input.busy,
+          );
+        const response = await request(
+          client,
+          path + "/history?cursor=" + encodeURIComponent(input.cursor),
+        );
+        return {
+          type: "history",
+          history: decodeHistory(await response.json()),
+        };
+      }
+      throw requestFailed("invalid");
+    } catch (error) {
+      if (
+        isRequestFailure(error) &&
+        error.code === "expired" &&
+        input.op !== "login" &&
+        active?.id === input.connection
+      ) {
+        active.stop.abort();
+        active = undefined;
+      }
+      // Never forward raw HTTP, schema errors, credentials or transcript data to diagnostics.
+      return {
+        type: "error",
+        code: isRequestFailure(error)
+          ? error.code
+          : Schema.isSchemaError(error) || error instanceof SyntaxError
+            ? "invalid"
+            : "unavailable",
+      };
+    }
+  };
+}

@@ -2,6 +2,22 @@
 
 T3 Code includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
 
+## Independent terminal workspace
+
+Open **Terminal workspace** from the bottom of the sidebar, or search for `tmux` in the command palette. The workspace runs on the primary host. Switching chats leaves your terminals running.
+
+- Choose **New shell** for a regular terminal. Use **+** to open additional tabs.
+- With tmux installed on the host, enter a new or existing session name and choose **Open tmux**. Use `tmux ls` in a regular shell to see active sessions. Close the tmux tab or press `Ctrl+B` followed by `D` with the default tmux bindings to detach. Select its sidebar card to reattach.
+- Select output, right-click, and choose **Add to chat**. Review the excerpt and search by thread or project. The selection is appended to the chosen draft as a terminal reference for a native thread or a text block for a WAgent session. Review the draft for sensitive output before sending.
+
+### Switch or end tmux sessions
+
+The **tmux** group shows sessions on the primary host’s default tmux socket, including those started outside the app. Clear the project filter to see them. Choose a card to switch to its tab or attach to the session. Type a session name into sidebar search and use the arrow keys and Enter to open a result.
+
+**Attached** means at least one client is connected. **Detached** sessions keep running and stay in the sidebar. The list refreshes while you use the app and drops ended sessions. SSH sessions on other machines and custom tmux sockets have separate lists.
+
+To stop a session, choose **End tmux session** at the bottom right of the terminal, or hover over its sidebar card and choose the trash icon. Check the session name and confirm. This closes all its windows for everyone connected. Running jobs can stop and unsaved work can be lost. To keep jobs running, use the **×** on the tab to detach instead.
+
 ## Choose a shell
 
 Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.

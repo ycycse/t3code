@@ -1,3 +1,7 @@
+import { useNavigate } from "@tanstack/react-router";
+import { useUiStateStore } from "../../uiStateStore";
+import { WagentIcon } from "../wagent/WagentIcon";
+import { useWagent } from "../wagent/store";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
@@ -561,6 +565,37 @@ function AccessGatedProviderSettings({
 const NO_PROJECT_IDS: readonly ProjectId[] = [];
 const NO_FAVORITES: UnifiedSettings["favorites"] = [];
 
+function WagentSettings() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const origin = useWagent((s) => s.origin);
+  return (
+    <SettingsGroup>
+      <SettingsRow
+        title={
+          <span className="inline-flex items-center gap-2">
+            <WagentIcon />
+            {gt`WAgent`}
+          </span>
+        }
+        description={origin || gt`Use your Companion login to continue shared sessions.`}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              useUiStateStore.getState().setSidebarProjectScopeKeys([]);
+              void navigate({ to: "/wagent" });
+            }}
+          >
+            {origin ? gt`Shared sessions` : gt`Connect`}
+          </Button>
+        }
+      />
+    </SettingsGroup>
+  );
+}
+
 export function EnvironmentProviderSettings({
   environmentId,
   environmentLabel,
@@ -580,6 +615,7 @@ export function EnvironmentProviderSettings({
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const settings = useEnvironmentSettings(environmentId);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const managedPolicy = useManagedPolicy(environmentId);
   // A policy that allows no provider leaves nothing to add.
   const canAddProvider =
@@ -1102,6 +1138,10 @@ export function EnvironmentProviderSettings({
         {deviceTabs ? (
           <div className="flex min-h-11 min-w-0 items-center gap-2 px-3 sm:px-4">{deviceTabs}</div>
         ) : null}
+        {window.desktopBridge?.wagent &&
+          environmentId === primaryEnvironmentId &&
+          projectIds.length === 0 &&
+          !readOnly && <WagentSettings />}
         {readOnly ? (
           <SettingsGroup divided={false} className="overflow-hidden">
             <SettingsRow

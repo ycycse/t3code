@@ -60,7 +60,16 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
+  externalActions?: {
+    rename: (title: string) => void;
+    open: (
+      position: { x: number; y: number },
+      source: ReturnType<typeof contextMenuSourceOf>,
+      rename: () => void,
+    ) => void;
+  };
   activeProject: EnvironmentProject | null;
+  showProjectIcon?: boolean;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
@@ -86,7 +95,9 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
+  externalActions,
   activeProject,
+  showProjectIcon = true,
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
@@ -107,10 +118,11 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
-  const canOperateThread = useEnvironmentScope(
+  const serverCanOperate = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
   );
+  const canOperateThread = !!externalActions || serverCanOperate;
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
@@ -180,8 +192,9 @@ export const ChatHeader = memo(function ChatHeader({
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
     if (
-      !isServerThread ||
-      !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
+      !externalActions &&
+      (!isServerThread ||
+        !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope))
     )
       return;
     renameCommittedRef.current = false;
@@ -197,7 +210,11 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const commitRename = (title: string) => {
     setRenaming(null);
-    if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
+    if (
+      !externalActions &&
+      !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
+    )
+      return;
     const resolution = resolveRenameCommit({
       title,
       originalTitle: renamingTitle ?? activeThreadTitle,
@@ -207,6 +224,7 @@ export const ChatHeader = memo(function ChatHeader({
       return;
     }
     if (resolution.action === "noop") return;
+    if (externalActions) return externalActions.rename(resolution.title);
     void updateThreadMetadata({
       environmentId: activeThreadEnvironmentId,
       input: { threadId: activeThreadId, title: resolution.title },
@@ -221,7 +239,7 @@ export const ChatHeader = memo(function ChatHeader({
       }
     });
   };
-  const { openMenu, closeMenu } = useThreadActionMenu({
+  const { openMenu: openServerMenu, closeMenu } = useThreadActionMenu({
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
@@ -229,6 +247,13 @@ export const ChatHeader = memo(function ChatHeader({
     canShareWithGuest,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
   });
+  const openMenu = (
+    position: { x: number; y: number },
+    source: ReturnType<typeof contextMenuSourceOf>,
+  ) =>
+    externalActions
+      ? externalActions.open(position, source, startRename)
+      : openServerMenu(position, source);
   const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
     if (isTrailingDoubleClick(event.detail)) return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -243,9 +268,9 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const handleHeaderContextMenu = (event: ReactMouseEvent) => {
     if (renamingTitle !== null) return;
-    if (!isServerThread && onOpenProjectSettings === undefined) return;
+    if (!externalActions && !isServerThread && onOpenProjectSettings === undefined) return;
     event.preventDefault();
-    if (!isServerThread) {
+    if (!externalActions && !isServerThread) {
       const api = readLocalApi();
       if (!api) return;
       void api.contextMenu
@@ -276,7 +301,7 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const projectLabel = activeProject ? (
     <>
-      <ProjectFavicon project={activeProject} className="size-3.5" />
+      {showProjectIcon && <ProjectFavicon project={activeProject} className="size-3.5" />}
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
         value={activeProjectName ?? ""}
@@ -391,7 +416,7 @@ export const ChatHeader = memo(function ChatHeader({
               onFocus={(event) => event.currentTarget.select()}
               onKeyDown={handleRenameKeyDown}
             />
-          ) : isServerThread ? (
+          ) : isServerThread || externalActions ? (
             <SharedTooltipTrigger
               render={
                 <button

@@ -6,6 +6,7 @@ import {
   CheckIcon,
   Code2Icon,
   EyeIcon,
+  PencilIcon,
   QuoteIcon,
   Table2Icon,
 } from "lucide-react";
@@ -150,6 +151,8 @@ import {
   resolveVisibleSelectionPlacement,
 } from "./FileSelectionToolbar";
 import LargeFilePreview from "./LargeFilePreview";
+import { formatJsonText, JSON_LINES, needsTextPages } from "./readerText";
+import PagedTextPreview from "./PagedTextPreview";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
@@ -1440,10 +1443,12 @@ function RenderedMarkdownSurface({
 }
 
 function renderedToggleLabel(
-  mode: "markdown" | "mermaid" | "html" | "table",
+  mode: "markdown" | "mermaid" | "html" | "table" | "json",
   rendered: boolean,
   resolve: MessageResolver,
 ): string {
+  if (mode === "json")
+    return rendered ? resolve(msg("Show source")) : resolve(msg("Show formatted JSON"));
   if (mode === "mermaid")
     return rendered ? resolve(msg("Show Mermaid source")) : resolve(msg("Show rendered diagram"));
   if (mode === "markdown")
@@ -1596,9 +1601,17 @@ function FilePreviewPanelContent({
     explorerOpen,
     attachmentOpen: attachment !== undefined,
   });
+  const [editingPath, setEditingPath] = useState<string | null>(null);
+  if (editingPath !== null && editingPath !== previewPath) setEditingPath(null);
+  const reading = editingPath === null && !selectedFilePending;
   const [renderMarkdownPreferred, setRenderMarkdownPreferred] = useLocalStorage(
     RENDER_MARKDOWN_STORAGE_KEY,
-    false,
+    true,
+    Schema.Boolean,
+  );
+  const [renderJsonPreferred, setRenderJsonPreferred] = useLocalStorage(
+    "t3code.renderJson",
+    true,
     Schema.Boolean,
   );
   const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
@@ -1628,20 +1641,36 @@ function FilePreviewPanelContent({
   const revealHandled =
     revealLine === null ||
     (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
-  const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
+  const paged =
+    previewPath !== null &&
+    file.data?.truncated === true &&
+    tableDelimiter === null &&
+    revealHandled &&
+    needsTextPages(previewPath, file.data.byteLength);
+  const jsonLines = previewPath !== null && JSON_LINES.test(previewPath);
+  const jsonRenderable =
+    previewPath !== null &&
+    file.data !== null &&
+    (reading || isHostFile || !canWriteFiles || file.data.readOnly || file.data.truncated) &&
+    (jsonLines || (!file.data.truncated && /\.json$/i.test(previewPath)));
+  const renderJson = jsonRenderable && renderJsonPreferred && revealHandled;
+  const markdownRenderable =
+    isMarkdown && !paged && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
   const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
-  const renderedMode = isMermaid
-    ? ("mermaid" as const)
-    : isMarkdown
-      ? ("markdown" as const)
-      : tableDelimiter
-        ? ("table" as const)
-        : isHtml
-          ? ("html" as const)
-          : null;
+  const renderedMode = jsonRenderable
+    ? ("json" as const)
+    : isMermaid
+      ? ("mermaid" as const)
+      : isMarkdown
+        ? ("markdown" as const)
+        : tableDelimiter
+          ? ("table" as const)
+          : isHtml
+            ? ("html" as const)
+            : null;
   // Document and binary file previews render their own actions, including the rendered toggle.
   const rendersDocumentPreview =
     !isMedia && !renderBrowserFile && (isDocument || file.readError?.failure === "binary_file");
@@ -1662,6 +1691,7 @@ function FilePreviewPanelContent({
     !renderBrowserFile &&
     !isDocument;
   const mayOpenEditor =
+    !reading &&
     previewPath !== null &&
     !isHostFile &&
     canWriteFiles &&
@@ -1746,20 +1776,24 @@ function FilePreviewPanelContent({
       row?.ownerDocument,
     );
   };
-  const rendered = isMermaid
-    ? renderMermaid
-    : isMarkdown
-      ? renderMarkdown
-      : tableDelimiter
-        ? renderTable
-        : renderBrowserFile;
-  const setRenderedPreferred = isMermaid
-    ? setRenderMermaidPreferred
-    : isMarkdown
-      ? setRenderMarkdownPreferred
-      : tableDelimiter
-        ? setRenderTablePreferred
-        : setRenderBrowserFilePreferred;
+  const rendered = jsonRenderable
+    ? renderJson
+    : isMermaid
+      ? renderMermaid
+      : isMarkdown
+        ? renderMarkdown
+        : tableDelimiter
+          ? renderTable
+          : renderBrowserFile;
+  const setRenderedPreferred = jsonRenderable
+    ? setRenderJsonPreferred
+    : isMermaid
+      ? setRenderMermaidPreferred
+      : isMarkdown
+        ? setRenderMarkdownPreferred
+        : tableDelimiter
+          ? setRenderTablePreferred
+          : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
     canOperatePreview &&
     previewPath !== null &&
@@ -1930,6 +1964,25 @@ function FilePreviewPanelContent({
               fileManagerAction={fileManagerAction}
             />
           ) : null}
+          {previewPath &&
+          !isHostFile &&
+          canWriteFiles &&
+          file.data &&
+          !file.data.readOnly &&
+          !file.data.truncated &&
+          showsRawText ? (
+            <FileSurfaceAction
+              label={gt`Edit file`}
+              pressed={!reading}
+              disabled={selectedFilePending}
+              onPress={() => {
+                if (reading) useRightPanelStore.getState().keepFile(threadRef, previewPath);
+                setEditingPath(reading ? previewPath : null);
+              }}
+            >
+              <PencilIcon className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
           {showsRawText ? (
             <FileSurfaceAction
               label={wordWrap ? gt`Disable word wrap` : gt`Enable word wrap`}
@@ -1978,6 +2031,7 @@ function FilePreviewPanelContent({
               draftCwd={draft ? cwd : null}
               name={relativePath}
               copyContents={copyLargeText}
+              paged={paged}
             />
           ) : null}
           {canOpenInBrowser ? (
@@ -2113,6 +2167,8 @@ function FilePreviewPanelContent({
               delimiter={renderTable ? tableDelimiter : null}
               markdownCwd={renderMarkdown ? cwd : null}
               copyContents={copyLargeText}
+              paged={paged}
+              formatLines={renderJson}
               preview={file.data?.contents ?? ""}
               sizeBytes={file.data?.byteLength ?? 0}
               onPostRender={(complete) => fileLineReveal("codeView", complete)}
@@ -2193,7 +2249,11 @@ function FilePreviewPanelContent({
                 // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
                 workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
                 readOnly={
-                  file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
+                  reading ||
+                  file.data.truncated ||
+                  file.data.readOnly === true ||
+                  isHostFile ||
+                  !canWriteFiles
                 }
                 onPendingChange={handlePendingChange}
               />
@@ -2205,7 +2265,15 @@ function FilePreviewPanelContent({
                 truncated={file.data.truncated}
                 delimiter={tableDelimiter}
               />
-            ) : file.data.truncated ||
+            ) : renderJson ? (
+              <SourceFilePreview
+                key={relativePath}
+                name={jsonLines ? "records.json" : relativePath}
+                text={formatJsonText(file.data.contents, jsonLines)}
+                wordWrap={wordWrap}
+              />
+            ) : reading ||
+              file.data.truncated ||
               file.data.readOnly === true ||
               isHostFile ||
               !canWriteFiles ? (
@@ -2307,6 +2375,7 @@ function largeFileResource(
 
 /** Copy and save for a file past the 1 MB preview, which the panel holds only in its viewer. */
 function LargeFileActions(props: {
+  paged: boolean;
   environmentId: EnvironmentId;
   threadRef: ScopedThreadRef;
   absolutePath: string;
@@ -2342,7 +2411,7 @@ function LargeFileActions(props: {
   return (
     <>
       <FileSurfaceAction
-        label={isCopied ? gt`Copied` : gt`Copy contents`}
+        label={isCopied ? gt`Copied` : props.paged ? gt`Copy page source` : gt`Copy contents`}
         onPress={() => {
           const copy = props.copyContents.current;
           if (!copy) return;
@@ -2382,6 +2451,8 @@ function LargeFileActions(props: {
 }
 
 export function WorkspaceLargeTextPreview(props: {
+  paged?: boolean;
+  formatLines?: boolean;
   environmentId: EnvironmentId;
   threadRef: ScopedThreadRef;
   absolutePath: string;
@@ -2446,6 +2517,20 @@ export function WorkspaceLargeTextPreview(props: {
       .then(() => setRevision((value) => value + 1))
       .catch(showError);
   };
+  if (props.paged) {
+    return (
+      <PagedTextPreview
+        key={src}
+        src={src}
+        name={props.name}
+        sizeBytes={props.sizeBytes}
+        wordWrap={props.wordWrap}
+        formatLines={props.formatLines === true}
+        copyContents={props.copyContents}
+        onRetry={retry}
+      />
+    );
+  }
   return (
     <LargeFilePreview
       key={`${src}:${revision}`}

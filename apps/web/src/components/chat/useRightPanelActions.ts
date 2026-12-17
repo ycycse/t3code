@@ -182,7 +182,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const openChangesFromThreadPanelStable = useStableCallback(openChangesFromThreadPanel);
   const addFilesSurface = () => {
     if (!activeThreadRef || !activeProject) return;
-    useRightPanelStore.getState().open(activeThreadRef, "files");
+    const panels = useRightPanelStore.getState();
+    if (threadPanelPresentation === "popover") {
+      panels.setThreadPanelOpen(activeThreadRef, "popover", false);
+    }
+    panels.open(activeThreadRef, "files");
   };
   const addFilesSurfaceStable = useStableCallback(addFilesSurface);
   const addPullRequestsSurface = () => {
@@ -370,6 +374,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   );
 
   const shortcuts = {
+    "files.open": ({ event }) => {
+      if (!activeThreadRef || !activeProject) return false;
+      if (!event.repeat) addFilesSurface();
+    },
     "rightPanel.toggle": () => toggleRightPanel(),
     "rightPanel.toggleMaximized": ({ event }) => {
       if (!event.repeat) toggleRightPanelMaximized();

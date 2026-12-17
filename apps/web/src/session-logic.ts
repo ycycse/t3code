@@ -68,6 +68,10 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
+  /** Standalone timelines can supply a disclosure without manufacturing a native turn item. */
+  readonly disclosure?:
+    | { readonly kind: "label"; readonly render?: () => import("react").ReactNode }
+    | { readonly kind: "panel"; readonly render: () => import("react").ReactNode };
   readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;

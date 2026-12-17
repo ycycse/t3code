@@ -2,6 +2,28 @@ import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
+// Keep session names literal. tmux treats dots, colons and prefixes as target syntax.
+export const TMUX_SESSION_NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_-]{0,63}$/u;
+// Existing sessions can have spaces and punctuation. Only exact, single-session targets are valid.
+export const TMUX_TARGET_NAME = /^[^.:\p{Cc}]{1,512}$/u;
+export const TERMINAL_WORKSPACE_ID = "terminal-workspace";
+const tmuxName = Schema.String.check(Schema.isPattern(TMUX_TARGET_NAME));
+const tmuxIdentity = Schema.String.check(Schema.isPattern(/^\d+:\$\d+:\d+$/u));
+export const TerminalEndTmuxInput = Schema.Struct({
+  name: tmuxName,
+  identity: tmuxIdentity,
+  terminalId: Schema.optional(Schema.NonEmptyString),
+});
+export type TerminalEndTmuxInput = typeof TerminalEndTmuxInput.Type;
+export const TmuxSession = Schema.Struct({
+  name: tmuxName,
+  attached: Schema.Boolean,
+  // A server without identity support can still be used to attach and detach.
+  identity: Schema.optional(tmuxIdentity),
+  workspaceTerminalIds: Schema.optional(Schema.Array(Schema.NonEmptyString)),
+});
+export type TmuxSession = typeof TmuxSession.Type;
+
 export const DEFAULT_TERMINAL_ID = "term-1";
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
 

@@ -448,7 +448,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         : gt`Thought`
       : questionHeading || (displayLabel ?? workEntryDisplayLabel(workEntry, workspaceRoot, m));
   const item = workEntry.projectedItem?.item;
-  const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
+  const disclosure = workEntry.disclosure;
+  const labelOnly =
+    disclosure?.kind === "label" ||
+    (item !== undefined && inspectorRepeatsLabel(item, previewText));
   // An opened edit row wraps a cut-off file name, since its panel no longer repeats the path.
   const opensFileName = expanded && item?.type === "file_change";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the label fits on one line
@@ -456,7 +459,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     const label = labelRef.current;
     const measures = labelOnly ? !expanded : opensFileName && !labelCutOff;
     if (!label || !measures || !previewText) return;
-    const measure = () => setLabelCutOff(label.scrollWidth > label.clientWidth);
+    const measure = () =>
+      setLabelCutOff(previewText.includes("\n") || label.scrollWidth > label.clientWidth);
     measure();
     return observeResize(label, measure);
   }, [labelOnly, expanded, opensFileName, labelCutOff, previewText]);
@@ -651,7 +655,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     (turnItemNeedsDetailFetch(item) ||
       (fileRead && item.type === "dynamic_tool" && item.output != null));
   const canExpandProjectedItem = labelOnly
-    ? expanded || labelCutOff
+    ? expanded || labelCutOff || disclosure?.render != null
     : plainOutput !== undefined
       ? Boolean(plainOutput || viewedImage || workEntry.questionAnswer || showsPlainToolOutput)
       : item === undefined
@@ -691,7 +695,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     ? {
         role: "button" as const,
         tabIndex: 0 as const,
-        "aria-label": accessibleDisplayText,
+        "aria-label":
+          expanded && disclosure?.kind === "label" && disclosure.render
+            ? undefined
+            : accessibleDisplayText,
         "aria-expanded": expanded,
         onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
           if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -766,6 +773,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                       : thoughtPreviewMarkdown(gt`Thought`)
                   }
                 />
+              ) : expanded && disclosure?.kind === "label" ? (
+                (disclosure.render?.() ?? previewText)
               ) : threadLabel ? (
                 <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
               ) : (
@@ -850,6 +859,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
+      {expanded && disclosure?.kind === "panel" ? (
+        <WorkLogDetails>{disclosure.render()}</WorkLogDetails>
+      ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">
           <ChatMarkdownAssetImage

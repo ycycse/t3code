@@ -118,7 +118,7 @@ async function setup() {
   }
 
   function byLabel(label: string) {
-    const element = document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+    const element = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
     expect(element, label).not.toBeNull();
     return element!;
   }
@@ -133,6 +133,7 @@ async function setup() {
   async function pressOpenFavorite(mac = false) {
     const event = new KeyboardEvent("keydown", {
       key: "o",
+      altKey: true,
       ctrlKey: !mac,
       metaKey: mac,
       bubbles: true,
@@ -168,6 +169,25 @@ async function setup() {
 }
 
 describe("host editor access", () => {
+  it("keeps reading in the app without a host editor or permission to launch one", async () => {
+    await using fixture = await setup();
+    const read = vi.fn();
+    await fixture.screen.rerender(
+      <OpenInPicker
+        environmentId={selected}
+        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+        availableEditors={[]}
+        openInCwd="/project"
+        onOpenReader={read}
+        displayMode="panel"
+      />,
+    );
+    await fixture.click(fixture.byLabel("Open file reader"));
+    expect(read).toHaveBeenCalledOnce();
+    expect(state.run).not.toHaveBeenCalled();
+    expect(state.openUrl).not.toHaveBeenCalled();
+  });
+
   it("uses the selected grant for both the button and a retained shortcut", async () => {
     await using fixture = await setup();
     const { renderPicker, byLabel, primaryButton, click, pressOpenFavorite } = fixture;

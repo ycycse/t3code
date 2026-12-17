@@ -50,6 +50,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+  AuthTerminalOperateScope,
   type DesktopWslState,
   type EnvironmentId,
   type FilesystemBrowseResult,
@@ -67,9 +68,11 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  SquareTerminalIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  BookOpenIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -559,6 +562,7 @@ function OpenCommandPaletteDialog(props: {
   });
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const canOpenTerminal = useEnvironmentScope(primaryEnvironmentId, AuthTerminalOperateScope);
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
@@ -1855,6 +1859,20 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(...currentThreadActionItems);
 
+  if (previewPanelThreadRef && activeCopyProject) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-file-reader",
+      searchTerms: ["files", "explorer", "browse", "reader", "阅读", "文件树"],
+      title: gt`Open file reader`,
+      icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "files.open",
+      run: async () => {
+        useRightPanelStore.getState().open(previewPanelThreadRef, "files");
+      },
+    });
+  }
+
   actionItems.push({
     kind: "action",
     value: "action:open-file-picker",
@@ -2028,6 +2046,19 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  if (canOpenTerminal) {
+    actionItems.push({
+      kind: "action",
+      value: "action:terminal-workspace",
+      searchTerms: ["terminal", "tmux", "shell"],
+      title: gt`Terminal workspace`,
+      icon: <SquareTerminalIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/terminal" });
       },
     });
   }

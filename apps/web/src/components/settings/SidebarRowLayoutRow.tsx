@@ -52,7 +52,7 @@ import {
 import { projectGroupsSpanEnvironments } from "../../sidebarProjectGrouping";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
-import { SidebarThreadRow } from "../sidebar/SidebarThreadRow";
+import { SidebarThreadRow, detachedRowDefaults } from "../sidebar/SidebarThreadRow";
 import {
   previewThreads,
   seededPreviewRandom,
@@ -627,7 +627,6 @@ function ItemChip(props: { token: SidebarRowToken; lifted?: boolean; joined?: bo
   );
 }
 
-const noop = () => {};
 const EMPTY_PROVIDER_ENTRIES = new Map<string, never>();
 
 const PREVIEW_MIN_WIDTH = 13 * 16;
@@ -780,25 +779,18 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
             {threads.map((sample) => (
               <SidebarThreadRow
                 key={sample.thread.id}
-                preview
+                {...detachedRowDefaults}
                 thread={sample.thread}
                 variant="card"
                 layout={layout}
-                variantAction="settle"
                 settlementSupported
                 snoozeSupported
                 pinningSupported
                 multiplePullRequestsSupported={multiplePullRequestsSupported}
                 isPinned={sample.pinned}
-                dropVerb={null}
-                dragOverPinned={false}
-                sweepAction={null}
-                snoozeWakeLabelText={null}
                 wokeAt={sample.wokeAt}
                 isActive={sample.thread.id === selectedId}
                 isRouteThread={false}
-                readOpensPullRequestsInRightPanel={() => false}
-                jumpLabel={null}
                 environmentLabel={
                   showsEnvironments && sample.remote
                     ? gt({ context: "sample computer name" })`Studio Mac`
@@ -813,22 +805,6 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 projectDisplayName={sample.project.title}
                 providerEntryByInstanceId={entries}
                 timestampFormat={timestampFormat}
-                onThreadClick={noop}
-                onThreadActivate={noop}
-                onStartRename={noop}
-                onRenameTitleChange={noop}
-                onCommitRename={noop}
-                onCancelRename={noop}
-                isRenaming={false}
-                renamingTitle=""
-                onContextMenu={noop}
-                onSettle={noop}
-                onActionSweepStart={noop}
-                onUnsettle={noop}
-                onSnooze={noop}
-                onUnsnooze={noop}
-                onUnpin={noop}
-                onAcknowledgeWoke={noop}
               />
             ))}
           </ul>

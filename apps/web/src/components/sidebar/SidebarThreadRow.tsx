@@ -98,6 +98,7 @@ import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
+import { useIsClientHostEnvironment } from "../../state/clientHostEnvironment";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   hasUnseenCompletion,
@@ -343,6 +344,7 @@ function SidebarThreadTooltip({
     .filter((instanceId) => instanceId !== modelInstanceId)
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
+  const local = useIsClientHostEnvironment(thread.environmentId);
   const gt = useGT();
   const m = useMessages();
   return (
@@ -363,7 +365,7 @@ function SidebarThreadTooltip({
       >
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
-            {project ? (
+            {project && (!local || project.projectIcon || project.faviconPath) ? (
               <ProjectFavicon
                 project={project}
                 fallbackProjects={projectIconFallbacks}
@@ -592,7 +594,7 @@ export function SortableThreadRow(
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sortableId,
     disabled:
-      sortableDisabled || !canOperateThread
+      sortableDisabled || (!canOperateThread && !rowProps.detached)
         ? SIDEBAR_SORTABLE_DRAG_DISABLED
         : SIDEBAR_SORTABLE_DRAG_ENABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
@@ -615,7 +617,7 @@ export function SortableThreadRow(
   );
   // A runtime on the arranged copy but not the run-less live shell is the list's launch overlay.
   const thread =
-    liveThread === null
+    rowProps.detached || liveThread == null
       ? rowProps.thread
       : rowProps.thread.runtime !== null
         ? asLaunchingThread(liveThread)
@@ -746,9 +748,41 @@ type SidebarThreadRowProps = {
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
-  /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
-  preview?: boolean | undefined;
+  /** Layout previews and externally managed rows have no local git, issue or thread endpoints. */
+  detached?: boolean | undefined;
+  unreadOverride?: boolean;
+  sourceIcon?: ReactNode;
 };
+
+const noop = () => {};
+
+// External conversations and layout previews have no local thread actions.
+export const detachedRowDefaults = {
+  detached: true,
+  variantAction: "settle",
+  dropVerb: null,
+  dragOverPinned: false,
+  sweepAction: null,
+  snoozeWakeLabelText: null,
+  readOpensPullRequestsInRightPanel: () => false,
+  jumpLabel: null,
+  isRenaming: false,
+  renamingTitle: "",
+  onThreadClick: noop,
+  onThreadActivate: noop,
+  onStartRename: noop,
+  onRenameTitleChange: noop,
+  onCommitRename: noop,
+  onCancelRename: noop,
+  onContextMenu: noop,
+  onSettle: noop,
+  onActionSweepStart: noop,
+  onUnsettle: noop,
+  onSnooze: noop,
+  onUnsnooze: noop,
+  onUnpin: noop,
+  onAcknowledgeWoke: noop,
+} satisfies Partial<SidebarThreadRowProps>;
 
 // Mounted only while renaming, so each rename starts uncommitted.
 function ThreadRenameInput(props: {
@@ -808,6 +842,10 @@ function withoutStraySpacers(tokens: ReadonlyArray<SidebarRowToken>) {
   );
 }
 
+const LOCAL_DEVICE_ICON = (
+  <EnvironmentMachineIcon aria-hidden kind="laptop" className="size-4 shrink-0 text-icon-muted" />
+);
+
 const NO_INTENT_PREFETCH = {
   onPointerEnter: undefined,
   onPointerLeave: undefined,
@@ -854,8 +892,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const { leaseLiveStatus: leased, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(
     props.isActive,
   );
-  // A preview row draws from its thread alone: its sample checkouts and links don't exist.
-  const leaseLiveStatus = leased && !props.preview;
+  // Detached rows get all status from their own thread.
+  const leaseLiveStatus = leased && !props.detached;
   const { revealRef } = props;
   const rowRef = (row: HTMLElement | null) => {
     const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
@@ -918,7 +956,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const isUnread = props.unreadOverride ?? hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
@@ -1050,8 +1088,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
 
   const threadPrefetch = useThreadIntentPrefetch(threadRef);
-  // A preview's sample thread does not exist on the server, so hovering it fetches nothing.
-  const intentPrefetch = props.preview ? NO_INTENT_PREFETCH : threadPrefetch;
+  // Only prefetch threads owned by a connected T3 environment.
+  const intentPrefetch = props.detached ? NO_INTENT_PREFETCH : threadPrefetch;
   const handleClick = (event: ReactMouseEvent) => {
     onThreadClick(event, threadRef);
   };
@@ -1070,7 +1108,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     if (
       event.key === "F2" &&
       !isRenaming &&
-      readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
+      (props.detached ||
+        readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope))
     ) {
       event.preventDefault();
       onStartRename(threadRef, thread.title);
@@ -1082,7 +1121,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
     if (
-      !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) ||
+      (!props.detached &&
+        !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) ||
       isRenaming ||
       event.metaKey ||
       event.ctrlKey ||
@@ -1160,7 +1200,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     setSnoozeGateClock({ thread, now: new Date(snoozeGateOpensAt).toISOString() });
   }
   const showSnoozeButton =
-    canTriageThread && props.snoozeSupported && canSnooze(thread, { now: snoozeGateNow });
+    (canTriageThread || !!props.detached) &&
+    props.snoozeSupported &&
+    canSnooze(thread, { now: snoozeGateNow });
   // Closing here, not just masking, keeps the menu from reopening when the button returns.
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
@@ -1380,7 +1422,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
   const pinIndicator = showPin ? (
-    props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
+    props.pinningSupported && (canOperateThread || props.detached) && !sortable?.isDragging ? (
       <SharedTooltipTrigger
         render={
           <button
@@ -1427,18 +1469,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = props.project ? (
-    <ProjectFavicon
-      project={props.project}
-      fallbackProjects={projectIconFallbacks}
-      className={cn(
-        "size-4 shrink-0",
-        variant === "outline" &&
-          variantAction === "unsettle" &&
-          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
-      )}
-    />
-  ) : null;
+  // The device replaces the project icon on local cards. Keep its name in the hover card.
+  const local = useIsClientHostEnvironment(props.detached ? null : thread.environmentId);
+  const sourceIcon = local ? LOCAL_DEVICE_ICON : props.sourceIcon;
+  const projectFavicon =
+    sourceIcon ??
+    (props.project ? (
+      <ProjectFavicon
+        project={props.project}
+        fallbackProjects={projectIconFallbacks}
+        className={cn(
+          "size-4 shrink-0",
+          variant === "outline" &&
+            variantAction === "unsettle" &&
+            `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
+        )}
+      />
+    ) : null);
   const compactEnvironment =
     props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
@@ -1561,6 +1608,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     )
   ) : null;
+  const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
       case "projectIcon":
@@ -1577,7 +1625,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
-        if (props.environmentLabel === null) return null;
+        if (local || props.environmentLabel === null) return null;
         return token.form === "compact" ? (
           compactEnvironment
         ) : (
@@ -1640,6 +1688,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            {!shows("projectIcon") && sourceIcon}
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
@@ -1758,7 +1807,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     titleLine,
     reservesWrappedTitle: titleWraps && !titleGrows,
   })}rem`;
-  const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
   if (variant !== "card") {
     const outline = variant === "outline";
@@ -1816,7 +1864,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
-          disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+          disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.detached}
           render={
             <div
               ref={rowRef}
@@ -1863,13 +1911,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
-                {props.project ? (
-                  <ProjectFavicon
-                    project={props.project}
-                    fallbackProjects={projectIconFallbacks}
-                    className="size-4"
-                  />
-                ) : null}
+                {projectFavicon}
               </span>
             )}
             {outline ? projectFavicon : null}
@@ -2085,7 +2127,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     >
       <ThreadHoverCardTrigger
         card={detailsTooltip}
-        disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+        disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.detached}
         render={
           <div
             ref={rowRef}
@@ -2270,6 +2312,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   project: EnvironmentProject | null;
   projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
   projectDisplayName: string | null;
+  sourceIcon?: ReactNode;
+  detached?: boolean;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
@@ -2288,7 +2332,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
-  onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
+  onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
 }) {
   const messages = useMessages();
   const thread =
@@ -2300,9 +2344,11 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     isActive: props.isRouteActive,
   });
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const local = useIsClientHostEnvironment(props.detached ? null : thread.environmentId);
   // Results only drag out as chat context; the row keeps its own listbox attributes.
   const { listeners: dragListeners, setNodeRef: setDragNodeRef } = useDraggable({
     id: scopedThreadKey(threadRef),
+    disabled: props.detached ?? false,
   });
   const { leaseLiveStatus, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(
     props.isHighlighted || props.isRouteActive,
@@ -2356,13 +2402,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const onFileDropThreads = props.onFileDropThreads;
-  const fileDropHandlers = makeWorkspaceFileDropHandlers({
-    setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
-    addFiles: (files) => {
-      onFileDropThreads(threadRef, files);
-    },
-    addFolders: () => {},
-  });
+  const fileDropHandlers = onFileDropThreads
+    ? makeWorkspaceFileDropHandlers({
+        setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
+        addFiles: (files) => {
+          onFileDropThreads(threadRef, files);
+        },
+        addFolders: () => {},
+      })
+    : undefined;
   return (
     <li
       ref={props.scrollIntoView ? scrollHighlightedResultIntoView : undefined}
@@ -2371,6 +2419,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
       {...fileDropHandlers}
     >
       <ThreadHoverCardTrigger
+        disabled={props.detached}
         card={
           <SidebarThreadTooltip
             thread={checkoutThread}
@@ -2429,19 +2478,20 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
-          <ProjectFavicon
-            project={props.project}
-            fallbackProjects={projectIconFallbacks}
-            className={cn(
-              "size-4 shrink-0 transition-opacity",
-              props.isSettled &&
-                !props.isRouteActive &&
-                !props.isHighlighted &&
-                "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-            )}
-          />
-        ) : null}
+        {(local ? LOCAL_DEVICE_ICON : props.sourceIcon) ??
+          (props.project ? (
+            <ProjectFavicon
+              project={props.project}
+              fallbackProjects={projectIconFallbacks}
+              className={cn(
+                "size-4 shrink-0 transition-opacity",
+                props.isSettled &&
+                  !props.isRouteActive &&
+                  !props.isHighlighted &&
+                  "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+              )}
+            />
+          ) : null)}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
             <span

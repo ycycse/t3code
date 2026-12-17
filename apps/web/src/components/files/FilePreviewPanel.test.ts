@@ -2,7 +2,8 @@ import JSZip from "jszip";
 import { openRtf, openNotebook, openDocument } from "./extendedDocumentPreview";
 import { openEpub } from "./epubPreview";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { formatJsonText, PAGE_BYTES, readTextPage } from "./readerText";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { remapFileCommentAnnotations } from "./fileCommentAnnotations";
 import { resolveEditorSelectedLineRange } from "./FileSelectionToolbar";
 import {
@@ -1417,5 +1418,73 @@ describe("resolveEditorSelectedLineRange", () => {
         10,
       ),
     ).toEqual({ startLine: 2, endLine: 7 });
+  });
+});
+
+describe("text reader", () => {
+  it("reflows records without losing large IDs, duplicate keys or malformed lines", () => {
+    const record = String.raw`{"id":9876543210987654321,"id":"\u0061","nested":[{},[]]}`;
+    const text = formatJsonText(record + '\r\n{"unfinished":\n{"next":true}', true);
+    expect(text).toBe(String.raw`{
+  "id": 9876543210987654321,
+  "id": "\u0061",
+  "nested": [
+    {},
+    []
+  ]
+}
+
+{"unfinished":
+
+{
+  "next": true
+}`);
+    const deep = "[".repeat(40_000) + "]".repeat(40_000);
+    expect(formatJsonText(deep, false)).toBe(deep);
+  });
+
+  it("reconstructs UTF-8 exactly across bounded requests, including records longer than a page", async () => {
+    const source =
+      "x".repeat(PAGE_BYTES - 1) +
+      "🎲" +
+      "中".repeat(30_000) +
+      "\r\n" +
+      '{"id":1}\n'.repeat(5600) +
+      "尾";
+    const bytes = new TextEncoder().encode(source);
+    const requests: number[] = [];
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      const range = new Headers(init?.headers).get("Range")!;
+      const [, from, through] = /bytes=(\d+)-(\d+)/.exec(range)!;
+      const chunk = bytes.slice(Number(from), Number(through) + 1);
+      requests.push(chunk.length);
+      return new Response(chunk, {
+        status: 206,
+        headers:
+          from === "0"
+            ? { "Content-Length": String(chunk.length) }
+            : { "Content-Range": `bytes ${from}-${through}/${bytes.length}` },
+      });
+    });
+    const load = (n: number) =>
+      readTextPage("/test", bytes.length, n, new AbortController().signal);
+    const last = await load(3);
+    expect(requests).toHaveLength(1);
+    expect(last.text).toMatch(/^\{"id":1\}/);
+    const pages = [await load(0), await load(1), await load(2), last];
+    expect(pages[0]?.partial).toBe(true);
+    expect(pages.map((p) => p.text).join("")).toBe(source);
+    expect(Math.max(...requests)).toBeLessThan(2 * PAGE_BYTES);
+  });
+
+  it("cancels a full response when the host ignores Range", async () => {
+    const cancel = vi.fn();
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(new ReadableStream({ cancel })));
+    await expect(
+      readTextPage("/test", 4_000_000_000, 5, new AbortController().signal),
+    ).rejects.toThrow();
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });

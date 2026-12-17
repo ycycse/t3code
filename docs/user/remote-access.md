@@ -62,6 +62,38 @@ On web and desktop with 2+ connected machines, enable **Settings → Environment
 
 T3 Code learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
+## WAgent shared sessions on desktop
+
+Select the purple Will icon beside sidebar search or open **Settings → Providers → WAgent** on the primary device. Enter the origin of your existing Companion service (for example, `https://wagent.example.com`) and sign in with your Companion credentials. Use HTTPS when available. HTTP exposes credentials, session cookies and messages to the network.
+
+Once connected, select the purple Will icon to create a shared session. Select **Shared sessions** in that dialog to clear local filters and return to your sessions. To start in the current remote project, choose **WAgent → New WAgent session** in the chat header. Check the remote directory, agent, account and workgroup, then select **Create and open**. Expand **Permissions** to choose the launch settings offered for this agent. Leave them at **Default** to use the server configuration. A new session starts with an empty conversation. New local threads still use the pencil button.
+
+If creation is unconfirmed, select **Check status**. This looks up the original request without sending another one. Closing the dialog keeps that request in memory while signed in. Check your session list before you stop tracking the request. Stopping tracking does not stop a remote agent. The WAgent menu also contains **Refresh** and **Disconnect**.
+
+Select the list icon beside **WAgent** in the chat header to toggle **Thread details**. On macOS the default shortcut is `Cmd+Shift+B`. The panel shows session information supplied by Companion. Enable **Usage limits** and **Context window** in **Settings → Appearance → Thread details** to see the current quota and remaining context when available. Expired or mismatched quota snapshots are hidden.
+
+Select the model name under the message editor to change **Model and reasoning** in an existing session. Companion supplies the choices. Codex saves the model and reasoning effort together and may also offer speed and mode. A running turn can accept some changes immediately. The composer reports changes that take effect next turn. Other agents can offer separate model and effort controls when idle. Save one change at a time and wait for the remote state to refresh.
+
+While a turn runs, use the primary action to steer or queue when offered. If both are available, use the alternate send shortcut or modifier-click to queue. Claude may deliver a supplement to a new turn. With an empty editor, the stop button interrupts the active turn when supported. Queued messages can still run.
+
+Review a pending command above the composer. Check the reason, command and working directory before choosing an action. **Decline and stop turn** also stops the requesting turn. File approvals require a complete patch. For a permission grant, check the requested access and choose the duration. A pending request can block sending while you edit a draft. If another client changed or resolved it, check the refreshed request.
+
+Select the shield beside the model to open **Permissions**. For Codex you can change the sandbox, approval policy and reviewer when Companion offers those settings. The sandbox and policy change next turn. The reviewer can change for later requests in the current turn. Pending requests keep their original reviewer. **Never ask** blocks actions that require approval. Other agents can offer a permission mode when the session is idle.
+
+Select **WAgent → Open WAgent Web** or the window icon in the composer to answer unsupported forms, upload attachments, inspect files or use other features offered by the connected Companion. The isolated window shares this login and opens the same session. T3 refreshes on return. Drafts are separate. The window restricts requests to the server origin, blocks popups and closes on disconnect.
+
+The most recently updated active session opens on sign-in. Shared sessions appear alongside local threads in the sidebar and in search results. The purple Will mark beside a project identifies a shared session. Hover over the mark to see its host. In folder layout the mark appears once per project. Local session cards show a laptop beside the project name. Hover over the card to see the device name. This does not change the saved project icon. The composer shows the remote agent and its model. Read earlier turns, follow updates and send text with your usual T3 shortcut when the remote agent is ready. If delivery is uncertain, check the conversation before retrying. The app never retries a send automatically.
+
+Right-click a shared session or open its chat header menu to pin or unpin it (default shortcut on Mac `⌘⇧P`). Drag to reorder it alongside local threads. Snooze, mark unread and rename also work locally. Renaming sets a personal alias and leaves the shared title unchanged.
+
+Hover over a shared session and select the check mark, or right-click and choose **Settle thread**. To bring it back, expand **Settled** and choose **Un-settle thread**. Sending a message or detecting new activity also brings a session back. These marks are local to this desktop profile, server and account. They do not stop, archive or delete shared sessions.
+
+Local threads stay in T3 Code. WAgent holds its own history and runs the remote agent. The desktop uses Companion HTTP and server-sent events for shared sessions. It does not register an ACP provider in the local model picker. This connection requires neither SSH nor a T3 installation on the remote machine. The desktop remembers the server address and local organization marks. Credentials and drafts are kept in memory only. **Disconnect** clears the current WAgent session and drafts.
+
+### Personal Apple Silicon build
+
+For the personal T3 WAgent build, quit the development launcher after saving drafts. Drag **T3 WAgent.app** from the disk image to a writable Applications folder. Run the installed copy and select **T3 WAgent (Beta) → Check for Updates…** after a newer build is published on this Mac. Updates require the original workspace location and a signed manifest under `work/packaging/releases/`. This ad hoc signed build has no public update service or Apple notarization. Keep the signing key private. The personal build uses the same isolated profile as the development launcher.
+
 ## Desktop-managed SSH
 
 In the desktop app, open **Settings → Environments → Add environment → SSH** and enter a host or SSH alias (e.g. `user@example.com`). T3 Code downloads its runtime to `~/.t3/runtime` on the Linux or Apple Silicon macOS host, starts or reuses a server, and manages port forwarding automatically.

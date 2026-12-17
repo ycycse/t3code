@@ -22,6 +22,7 @@ import {
   type AtomCommand,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -178,6 +179,15 @@ export function createTerminalEnvironmentAtoms<R, E>(
     Atom.mapResult(feed, ({ terminals }) => terminals),
   );
   const atoms = {
+    endTmux: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:terminal:end-tmux",
+      tag: WS_METHODS.terminalEndTmux,
+    }),
+    listTmux: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:terminal:tmux",
+      tag: WS_METHODS.terminalListTmux,
+      idleTtlMs: 0,
+    }),
     observe: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:terminal:observe",
       idleTtlMs: 0,

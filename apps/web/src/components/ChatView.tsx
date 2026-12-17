@@ -4621,14 +4621,8 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   keybindings={keybindings}
                   availableEditors={availableEditors}
+                  onOpenReader={addFilesSurfaceStable}
                   showOpenInPicker={showOpenInPicker}
-                  openInShortcutEnabled={
-                    !(
-                      rightPanelOpen &&
-                      renderedRightPanelSurface?.kind === "file" &&
-                      renderedRightPanelSurface.attachment === undefined
-                    )
-                  }
                   gitCwd={gitCwd}
                   workspaceMutationId={workspaceRevision.revision}
                   isGitRepo={isGitRepo}

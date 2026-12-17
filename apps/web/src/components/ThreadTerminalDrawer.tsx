@@ -506,6 +506,7 @@ interface TerminalViewportProps {
   worktreePath?: string | null;
   runtimeEnv?: Record<string, string>;
   providerInstanceId?: ProviderInstanceId;
+  onSessionReady?: (() => void) | undefined;
   onSessionExited: () => void;
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
@@ -542,6 +543,7 @@ function TerminalSessionViewport({
   worktreePath,
   runtimeEnv,
   providerInstanceId,
+  onSessionReady,
   onSessionExited,
   onAddTerminalContext,
   autoFocus = false,
@@ -707,10 +709,16 @@ function TerminalSessionViewport({
   const outputCursorRef = useRef<TerminalOutputCursor>(INITIAL_TERMINAL_OUTPUT_CURSOR);
   // Null until a surface sees its first session, so one already closed while loading still closes.
   const synchronizedStatusRef = useRef<TerminalSessionState["status"] | null>(null);
+  const announcedReady = useRef(false);
   const synchronizeTerminalStatus = useEffectEvent(
-    (terminal: GhosttyTerminalSurface, status: TerminalSessionState["status"], version: number) => {
+    (terminal: GhosttyTerminalSurface, session: TerminalSessionState) => {
+      const { status, version } = session;
       const synchronized = synchronizedStatusRef.current;
       if (version > 0 && status === "running") {
+        if (onSessionReady && !announcedReady.current && session.output.nextOffset > 0) {
+          announcedReady.current = true;
+          onSessionReady();
+        }
         hasHandledExitRef.current = false;
       } else if (
         shouldHandleTerminalExit(status, synchronized, hasHandledExitRef.current, version)
@@ -833,7 +841,7 @@ function TerminalSessionViewport({
       outputCursorRef.current = initialOutput.cursor;
       if (latestSession.error !== null) writeSystemMessage(terminal, latestSession.error);
       synchronizedStatusRef.current = null;
-      synchronizeTerminalStatus(terminal, latestSession.status, latestSession.version);
+      synchronizeTerminalStatus(terminal, latestSession);
       // Read and subscribe in one synchronous step so no output lands between them.
       let previousSession = latestSession;
       let resizeGeneration = writableSessionGeneration(latestSession, hasTerminalWriteAccess());
@@ -857,7 +865,7 @@ function TerminalSessionViewport({
           }
           previousSession = session;
           terminal.setSharedGrid(session.grid);
-          synchronizeTerminalStatus(terminal, session.status, session.version);
+          synchronizeTerminalStatus(terminal, session);
           outputCursorRef.current = synchronizeTerminalSession(
             terminal,
             previous,

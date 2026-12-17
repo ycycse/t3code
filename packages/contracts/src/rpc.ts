@@ -348,6 +348,8 @@ import {
   TerminalError,
   TerminalMetadataStreamEvent,
   TerminalOpenInput,
+  TmuxSession,
+  TerminalEndTmuxInput,
   TerminalResizeInput,
   TerminalSessionSnapshot,
   TerminalWriteInput,
@@ -592,6 +594,8 @@ export const WS_METHODS = {
   reviewGetDiffPreview: "review.getDiffPreview",
   reviewGetDiffFileContents: "review.getDiffFileContents",
 
+  terminalListTmux: "terminal.listTmux",
+  terminalEndTmux: "terminal.endTmux",
   terminalOpen: "terminal.open",
   terminalAttach: "terminal.attach",
   terminalObserve: "terminal.observe",
@@ -2129,6 +2133,18 @@ const WsReviewGetDiffFileContentsRpc = Rpc.make(WS_METHODS.reviewGetDiffFileCont
   error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
 });
 
+const WsTerminalListTmuxRpc = Rpc.make(WS_METHODS.terminalListTmux, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(TmuxSession),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsTerminalEndTmuxRpc = Rpc.make(WS_METHODS.terminalEndTmux, {
+  payload: TerminalEndTmuxInput,
+  success: Schema.Boolean,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsTerminalOpenRpc = Rpc.make(WS_METHODS.terminalOpen, {
   payload: TerminalOpenInput,
   success: TerminalSessionSnapshot,
@@ -2912,6 +2928,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
   WsReviewGetDiffFileContentsRpc,
+  WsTerminalListTmuxRpc,
+  WsTerminalEndTmuxRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,

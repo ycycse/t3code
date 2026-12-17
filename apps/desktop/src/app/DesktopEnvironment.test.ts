@@ -60,6 +60,22 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
+  it.effect("isolates the desktop profile without changing the default local home", () =>
+    Effect.gen(function* () {
+      const isolated = yield* makeEnvironment(
+        {},
+        {
+          T3CODE_DESKTOP_PROFILE_ROOT: "/sandbox/profile",
+        },
+      );
+      const standard = yield* makeEnvironment();
+      assert.equal(isolated.appDataDirectory, "/sandbox/profile");
+      assert.equal(isolated.stateDir, standard.stateDir);
+      assert.equal(standard.appDataDirectory, "/Users/alice/Library/Application Support");
+      assert.equal(standard.stateDir, "/Users/alice/.t3/userdata");
+    }),
+  );
+
   it.effect("keeps implicit development state separate from production state", () =>
     Effect.gen(function* () {
       const development = yield* makeEnvironment(

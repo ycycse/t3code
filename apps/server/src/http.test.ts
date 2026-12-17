@@ -199,9 +199,9 @@ describe("browser API CORS", () => {
           headers: { origin: "https://app.t3.codes" },
         }),
       );
-      expect(getResponse.headers.get("access-control-expose-headers")?.toLowerCase()).toContain(
-        "etag",
-      );
+      const exposed = getResponse.headers.get("access-control-expose-headers")?.toLowerCase();
+      expect(exposed).toContain("etag");
+      expect(exposed).toContain("content-range");
     } finally {
       await dispose();
     }

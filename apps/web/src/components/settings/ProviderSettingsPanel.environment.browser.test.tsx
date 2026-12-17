@@ -14,7 +14,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+
+vi.mock("../../state/environments", { spy: true });
 
 const state = vi.hoisted(() => ({
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
@@ -249,6 +252,20 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it("opens WAgent from desktop provider settings only for the primary device", async () => {
+    await setup();
+    using _desktop = stubGlobal("desktopBridge", { wagent: vi.fn() });
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(EnvironmentId.make("another"));
+    await using screen = await render(panel());
+    await expect.element(screen.getByText("WAgent")).not.toBeInTheDocument();
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+    await screen.rerender(panel());
+    await expect.element(screen.getByText("WAgent")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Connect", exact: true }));
+    await expect.poll(() => screen.router?.state.location.pathname).toBe("/wagent");
+    expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);

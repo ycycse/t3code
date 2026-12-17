@@ -43,6 +43,11 @@ import {
   ClaudeSettings,
   CodexSettings,
   ProviderInstanceId,
+  TMUX_SESSION_NAME,
+  TMUX_TARGET_NAME,
+  TERMINAL_WORKSPACE_ID,
+  type TmuxSession,
+  type TerminalEndTmuxInput,
 } from "@t3tools/contracts";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -278,6 +283,8 @@ export class TerminalManager extends Context.Service<
       registerCleanup?: (stop: () => void) => void,
     ) => Effect.Effect<() => void>;
 
+    readonly listTmux: Effect.Effect<ReadonlyArray<TmuxSession>>;
+    readonly endTmux: (input: TerminalEndTmuxInput) => Effect.Effect<boolean>;
     readonly listMetadata: Effect.Effect<ReadonlyArray<TerminalSummary>>;
 
     readonly subscribeMetadata: (
@@ -3133,6 +3140,99 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   });
 
+  const identityFormat = "#{pid}:#{session_id}:#{session_created}";
+  const listTmux = Effect.gen(function* () {
+    if (platform === "win32") return [];
+    // Match the PTY's default socket even when T3 itself started inside tmux.
+    const result = yield* processRunner
+      .run({
+        command: "tmux",
+        args: [
+          "-L",
+          "default",
+          "list-sessions",
+          "-F",
+          identityFormat + "\t#{session_attached}\t#{session_name}",
+          ";",
+          "list-clients",
+          "-F",
+          "client\t#{session_id}\t#{client_pid}",
+        ],
+        timeout: "2 seconds",
+        maxOutputBytes: 256 * 1024,
+      })
+      .pipe(Effect.orElseSucceed(() => null));
+    if (!result || result.code !== 0 || result.stdoutInvalidUtf8 || result.stdoutTruncated)
+      return [];
+    // A tmux client may switch sessions or follow a rename without changing its PTY.
+    const tabs = new Map(
+      (yield* sessionsForThread(TERMINAL_WORKSPACE_ID))
+        .filter(
+          (t) =>
+            t.status === "running" &&
+            t.pid !== null &&
+            (t.runtimeEnv?.T3CODE_TMUX_SESSION || t.runtimeEnv?.T3CODE_TMUX_ATTACH),
+        )
+        .map((t) => [t.pid, t.terminalId]),
+    );
+    const sessions = new Map<
+      string,
+      { name: string; identity: string; attached: boolean; workspaceTerminalIds: string[] }
+    >();
+    for (const line of result.stdout.split("\n")) {
+      const client = /^client\t(\$\d+)\t(\d+)$/u.exec(line);
+      if (client) {
+        const id = tabs.get(Number(client[2]));
+        if (id) sessions.get(client[1]!)?.workspaceTerminalIds.push(id);
+        continue;
+      }
+      const match = /^(\d+:(\$\d+):\d+)\t(\d+)\t(.+)$/u.exec(line);
+      if (!match) continue;
+      const [, identity, sessionId, attached, name] = match;
+      if (identity && sessionId && name && TMUX_TARGET_NAME.test(name))
+        sessions.set(sessionId, {
+          identity,
+          name,
+          attached: attached !== "0",
+          workspaceTerminalIds: [],
+        });
+    }
+    return [...sessions.values()];
+  });
+  const endTmux = Effect.fn("TerminalManager.endTmux")(function* (input: TerminalEndTmuxInput) {
+    const current = (yield* listTmux).find((s) => s.name === input.name);
+    if (!current?.identity || current.identity !== input.identity) return false;
+    if (input.terminalId && !current.workspaceTerminalIds.includes(input.terminalId)) return false;
+    // Recheck inside tmux. A new server can reuse $0, and a new session can reuse the name.
+    // Only numeric IDs from list-sessions enter the format and command, never a session name.
+    const id = current.identity.split(":")[1];
+    const result = yield* processRunner
+      .run({
+        command: "tmux",
+        args: [
+          "-L",
+          "default",
+          "if-shell",
+          "-F",
+          "-t",
+          id + ":",
+          "#{==:" + identityFormat + "," + current.identity + "}",
+          "kill-session -t '" + id + "'",
+          "display-message -p stale",
+        ],
+        timeout: "2 seconds",
+        maxOutputBytes: 1024,
+      })
+      .pipe(Effect.orElseSucceed(() => null));
+    return (
+      result?.code === 0 &&
+      !result.timedOut &&
+      !result.stdoutTruncated &&
+      !result.stdout &&
+      !result.stderr
+    );
+  });
+
   const canEvictSession = (session: TerminalSessionState) =>
     (session.status === "exited" || session.status === "error") && !reservedSessions.has(session);
 
@@ -3479,15 +3579,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
-              platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              withShellPreparationTimeout,
-            );
+            // Launch tmux as the PTY foreground process. Reattaching a viewer must never
+            // type a command into a shell that may already be running an interactive job.
+            const tmux = session.runtimeEnv?.T3CODE_TMUX_SESSION;
+            const target = session.runtimeEnv?.T3CODE_TMUX_ATTACH;
+            const shellCandidates =
+              target && TMUX_TARGET_NAME.test(target)
+                ? [{ shell: "tmux", args: ["attach-session", "-t", "=" + target] }]
+                : tmux && TMUX_SESSION_NAME.test(tmux)
+                  ? [{ shell: "tmux", args: ["new-session", "-A", "-s", tmux] }]
+                  : yield* resolveShellCandidates(
+                      shellResolver,
+                      platform,
+                      baseEnv,
+                      session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+                    ).pipe(
+                      Effect.provideService(FileSystem.FileSystem, fileSystem),
+                      withShellPreparationTimeout,
+                    );
             const terminalEnv = createTerminalSpawnEnv(
               baseEnv,
               session.runtimeEnv,
@@ -3496,6 +3605,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               yield* HostProcess.HomeDirectory,
               session.threadId,
             );
+            delete terminalEnv.T3CODE_TMUX_SESSION;
+            delete terminalEnv.T3CODE_TMUX_ATTACH;
             // Append managed install directories so agent commands resolve without shadowing user/system tools.
             if (
               options.managedBinaryCacheDir !== undefined &&
@@ -4972,6 +5083,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 
   return TerminalManager.of({
+    listTmux,
+    endTmux,
     open,
     getShell,
     attachStream,

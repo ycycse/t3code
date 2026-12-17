@@ -279,6 +279,12 @@ function deepActiveElement() {
   return active;
 }
 
+async function enableEditing() {
+  const toggle = document.querySelector<HTMLButtonElement>('button[aria-label="Edit file"]')!;
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => toggle.click());
+}
+
 describe("source file focus", () => {
   it("hands panel focus to the file's editor, which owns mod+f", async () => {
     using _settings = setup();
@@ -297,7 +303,6 @@ describe("source file focus", () => {
     await using screen = await render(panel());
     const focus = createWorkspaceFocusController(document);
     using _focus = { [Symbol.dispose]: focus.dispose };
-    expect(focus.focus("panel")).toBe(true);
     state.file = {
       relativePath: "server.ts",
       contents: "const server = 1;\n",
@@ -305,6 +310,8 @@ describe("source file focus", () => {
       truncated: false,
     };
     await screen.rerender(panel());
+    await enableEditing();
+    expect(focus.focus("panel")).toBe(true);
     await vi.waitFor(editorHasFocus);
     await userEvent.keyboard("x");
     await vi.waitFor(() => expect(deepActiveElement()?.textContent).toContain("xconst server"));
@@ -347,6 +354,7 @@ describe("source file focus", () => {
         .find((content) => content != null);
 
     await using screen = await render(file("const server = 1;\n"));
+    await enableEditing();
     await vi.waitFor(() => expect(editor()?.textContent).toContain("server = 1"));
     await screen.rerender(file("const server = 2;\n"));
     await vi.waitFor(() => expect(editor()?.textContent).toContain("server = 2"));
@@ -377,6 +385,7 @@ describe("source file focus", () => {
         .find((content) => content != null);
 
     await using screen = await render(file("const server = 1;\n"));
+    await enableEditing();
     await vi.waitFor(() => expect(editor()?.textContent).toContain("server = 1"));
     // The editor reports one line ending for the whole file.
     await screen.rerender(file("const server = 2;\r\nconst port = 3;\n"));
@@ -404,6 +413,7 @@ describe("source file focus", () => {
         .find((cell) => cell != null);
 
     await using screen = await render(file("const a = 1;\nconst b = 2;\nconst c = 3;\n"));
+    await enableEditing();
     await vi.waitFor(() => expect(lineNumber(3)).toBeDefined());
     await userEvent.click(lineNumber(3)!);
     await screen.getByRole("textbox", { name: "Comment on lines L3" }).fill("Unsent note");
@@ -560,6 +570,7 @@ describe("source file scroll", () => {
           {filePreview("notes.md", null, null, { environmentId, threadId: ThreadId.make(label) })}
         </div>,
       );
+      await enableEditing();
 
       const shadowRoot = () => screen.container.querySelector("diffs-container")?.shadowRoot;
       const rows = () => shadowRoot()?.querySelectorAll<HTMLElement>("[data-line]") ?? [];
@@ -682,11 +693,18 @@ describe("rendered Markdown task saves", () => {
     expect(state.writeFile).not.toHaveBeenCalled();
   });
 
-  it("still toggles and saves tasks from a complete read", async () => {
+  it("keeps writable tasks read-only until editing is enabled", async () => {
     using _settings = setup();
     await using screen = await render(markdownPreview(false));
     // The virtualized list mounts its pieces after measuring the viewport.
-    await expect.element(screen.getByRole("checkbox")).toBeInTheDocument();
+    await expect.element(screen.getByRole("checkbox")).toBeDisabled();
+    const task = screen.container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => task.click());
+    expect(state.writeFile).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Show markdown source" }).click();
+    await enableEditing();
+    await screen.getByRole("button", { name: "Show rendered markdown" }).click();
+    await expect.element(screen.getByRole("checkbox")).toBeEnabled();
     using _timers = fakeTimers();
     const checkbox = screen.container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(checkbox).not.toBeNull();
@@ -929,6 +947,7 @@ describe("source file highlight quoting", () => {
         {filePreview("src/sample.ts", null, null, quoteThread)}
       </div>,
     );
+    await enableEditing();
 
     const root = await vi.waitFor(() => {
       const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
@@ -1036,6 +1055,7 @@ describe("source file highlight quoting", () => {
     };
 
     await using screen = await render(renderFile("const one = 1;\nconst two = 2;\n"));
+    await enableEditing();
     const root = await vi.waitFor(() => {
       const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
       expect(shadowRoot?.querySelector("[data-content]")).not.toBeNull();

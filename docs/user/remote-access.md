@@ -92,7 +92,9 @@ Local threads stay in T3 Code. WAgent holds its own history and runs the remote 
 
 ### Personal Apple Silicon build
 
-For the personal T3 WAgent build, quit the development launcher after saving drafts. Drag **T3 WAgent.app** from the disk image to a writable Applications folder. Run the installed copy and select **T3 WAgent (Beta) → Check for Updates…** after a newer build is published on this Mac. Updates require the original workspace location and a signed manifest under `work/packaging/releases/`. This ad hoc signed build has no public update service or Apple notarization. Keep the signing key private. The personal build uses the same isolated profile as the development launcher.
+Download the arm64 disk image from [T3 WAgent releases](https://github.com/ycycse/t3code/releases/latest). Drag **T3 WAgent.app** to a writable Applications folder, eject the disk image and open the installed copy. This community build has an ad hoc signature and no Apple notarization. It keeps its own profile and requires your own Companion server address and account.
+
+Starting with Build 11, **T3 WAgent (Beta) → Check for Updates…** checks this fork’s latest GitHub release. Confirm the download, save your drafts and confirm the restart after verification. Older builds can install Build 11 through their existing local update folder or by replacing the app manually. If you used a development profile, keep that directory and point `~/Library/Application Support/T3 WAgent/profile` to it before first launch on Build 11.
 
 ## Desktop-managed SSH
 

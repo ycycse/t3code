@@ -1,3 +1,7 @@
+> **T3 WAgent for Apple Silicon** · [Download the latest build](https://github.com/ycycse/t3code/releases/latest) · [Set up WAgent](docs/user/remote-access.md#personal-apple-silicon-build) · [Publish an update](docs/operations/wagent-releases.md)
+>
+> This community fork connects to your own WAgent Companion. The links below describe upstream T3 Code.
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />

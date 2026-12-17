@@ -4,14 +4,12 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 const root = NodePath.resolve(import.meta.dirname, "..");
 const outputs = NodePath.resolve(root, "..");
 const work = NodePath.resolve(outputs, "../work");
 const mac = NodePath.join(work, "packaging");
-const runtime = NodePath.join(work, "runtime", "t3-wagent");
 const releases = NodePath.join(mac, "releases");
 const build = Number(process.argv[2]);
 const dry = process.argv.includes("--stage-only");
@@ -43,21 +41,15 @@ if (
   throw new Error("The local dependency source must match this checkout and Electron.");
 }
 const keyFile = NodePath.join(mac, "release-key.pem");
-if (!NodeFS.existsSync(keyFile)) {
-  if (NodeFS.existsSync(latest))
-    throw new Error("Restore the existing private signing key before publishing.");
-  const { privateKey } = NodeCrypto.generateKeyPairSync("ed25519");
-  NodeFS.writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }), {
-    mode: 0o600,
-    flag: "wx",
-  });
-}
-const key = NodeCrypto.createPrivateKey(NodeFS.readFileSync(keyFile));
-const config = {
-  build,
-  key: NodeCrypto.createPublicKey(key).export({ type: "spki", format: "pem" }),
-  releases: NodePath.relative(NodeOS.homedir(), releases),
-};
+// Keep the trust root stable even when building on a new machine.
+const publicKey = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA+IryuVe4CjKyPGfl3PqWVx0VOdUKato+yZQmYb8/GtU=
+-----END PUBLIC KEY-----
+`;
+const key = dry ? null : NodeCrypto.createPrivateKey(NodeFS.readFileSync(keyFile));
+if (key && NodeCrypto.createPublicKey(key).export({ type: "spki", format: "pem" }) !== publicKey)
+  throw new Error("Signing key does not match installed T3 WAgent clients.");
+const config = { build, key: publicKey };
 const stage = NodeFS.mkdtempSync(NodePath.join(mac, "stage-"));
 const payload = NodePath.join(stage, "T3 WAgent.app");
 const contents = NodePath.join(payload, "Contents");
@@ -98,11 +90,13 @@ for (const name of ["apps/desktop/dist-electron", "apps/server/dist"]) {
     filter: (f) => !f.endsWith(".map"),
   });
 }
+ditto(NodePath.join(root, "LICENSE"), NodePath.join(resources, "LICENSE.t3code.txt"));
 NodeFS.writeFileSync(NodePath.join(resources, "wagent-release.json"), JSON.stringify(config));
 const boot = NodePath.join(app, "apps/desktop/dist-electron/boot.cjs");
 NodeFS.writeFileSync(
   boot,
-  `const data = process.env.T3_WAGENT_DATA_DIR || require("node:path").join(require("node:os").homedir(),${JSON.stringify(NodePath.relative(NodeOS.homedir(), runtime))});
+  `const profile = process.env.T3_WAGENT_DATA_DIR || require("node:path").join(require("node:os").homedir(), "Library", "Application Support", "T3 WAgent", "profile");
+const data = require("node:fs").existsSync(profile) ? require("node:fs").realpathSync(profile) : profile;
 process.env.T3CODE_HOME = require("node:path").join(data,"local");
 process.env.T3CODE_DESKTOP_PROFILE_ROOT = require("node:path").join(data,"desktop");
 process.env.T3CODE_DISABLE_AUTO_UPDATE = "true";
@@ -142,7 +136,7 @@ for (const [k, v] of Object.entries({
 exec("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", "--timestamp=none", payload]);
 exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", payload]);
 console.log("Staged:", payload);
-if (!dry) {
+if (key) {
   NodeFS.symlinkSync("/Applications", NodePath.join(stage, "Applications"));
   const filename = `T3-WAgent-${build}-arm64.dmg`;
   const out = NodePath.join(outputs, filename);

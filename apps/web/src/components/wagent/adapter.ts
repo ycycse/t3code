@@ -15,6 +15,8 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
+import { deriveProjectIdentity } from "../../projectIdentity";
 import type { SidebarProviderEntry } from "../sidebar/SidebarThreadRow";
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
 
@@ -110,11 +112,16 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
   const projects = catalog.projects.map((source) => {
     const title = source.name || source.path;
     const createdAt = DateTime.formatIso(instant(source.sessions[0]?.createdAt));
+    // Companion projects have no T3 asset endpoint. Use the same stable mark as local projects.
+    const { monogram, color } = deriveProjectIdentity(
+      source.name || inferProjectTitleFromPath(source.path),
+    );
     const project: EnvironmentProject = {
       id: ProjectId.make("wagent-" + encodeURIComponent(source.id)),
       environmentId,
       title,
       workspaceRoot: source.path,
+      projectIcon: { kind: "monogram", text: monogram, color },
       defaultModelSelection: null,
       scripts: [],
       createdAt,

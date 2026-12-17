@@ -2026,7 +2026,7 @@ it.layer(
                 "default",
                 "list-sessions",
                 "-F",
-                "#{pid}:#{session_id}:#{session_created}\t#{session_attached}\t#{session_name}",
+                "#{pid}:#{session_id}:#{session_created}\t#{session_attached}\t#{session_name}\t#{?#{m/r:[[:cntrl:]],#{pane_current_path}},,#{pane_current_path}}",
                 ";",
                 "list-clients",
                 "-F",
@@ -2035,7 +2035,7 @@ it.layer(
             else calls.push(args ?? []);
             return Effect.succeed({
               stdout: list
-                ? "91:$1:12\t0\tlab\n91:$2:13\t2\tlab notes\n91:$3:14\t1\t研发\nmissing\n91:$4:15\t0\tbad:target\nclient\t$2\t9000\nclient\t$3\t9123\n"
+                ? "91:$1:12\t0\tlab\t\n91:$2:13\t2\tlab notes\t/repo/lab notes\n91:$3:14\t1\t研发\t/实验/项目\nmissing\n91:$4:15\t0\tbad:target\t/repo\nclient\t$2\t9000\nclient\t$3\t9123\n"
                 : response,
               stderr: "",
               code: ChildProcessSpawner.ExitCode(0),
@@ -2051,8 +2051,20 @@ it.layer(
       const sessions = yield* manager.listTmux;
       expect(sessions).toEqual([
         { name: "lab", identity: "91:$1:12", attached: false, workspaceTerminalIds: [] },
-        { name: "lab notes", identity: "91:$2:13", attached: true, workspaceTerminalIds: [] },
-        { name: "研发", identity: "91:$3:14", attached: true, workspaceTerminalIds: [] },
+        {
+          name: "lab notes",
+          identity: "91:$2:13",
+          attached: true,
+          cwd: "/repo/lab notes",
+          workspaceTerminalIds: [],
+        },
+        {
+          name: "研发",
+          identity: "91:$3:14",
+          attached: true,
+          cwd: "/实验/项目",
+          workspaceTerminalIds: [],
+        },
       ]);
       const detach = yield* manager.attachStream(
         openInput({ threadId: "terminal-workspace", env: { T3CODE_TMUX_ATTACH: "lab" } }),

@@ -275,6 +275,8 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
+import { LOCAL_DEVICE_ICON } from "./ProjectIcons";
 import { TmuxCard, TmuxSidebar, useTmuxSidebar } from "./terminal/TmuxSidebar";
 import { openWorkspaceTmux } from "./terminal/useTerminalWorkspace";
 import { wagentFolder, WagentConnectionButton, useOpenWagent } from "./wagent/WagentSidebar";
@@ -1565,8 +1567,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
       titleLimit: 50,
     });
+  const primaryIsLocal = useIsClientHostEnvironment(primaryEnvironmentId);
   const tmuxSessions = useTmuxSidebar(
     scopedProjectGroups.length === 0 ? primaryEnvironmentId : null,
+    projects,
+    projectIconFallbacksByKey,
     threadSearchQuery,
   );
   const searchResults = isSearchingThreads
@@ -3942,8 +3947,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const renderThreadRow = (
                       thread: EnvironmentThreadShell,
                       section: SidebarSection,
-                      // The tree row of the project folder this row sits in.
-                      folderRow?: string,
+                      folderRow?: { id: string; hasSource: boolean },
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -3978,6 +3982,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             sourceIcon: !folderRow && <WagentSourceIcon />,
                           })}
                           variant={rowVariant}
+                          folderHasSource={folderRow?.hasSource ?? false}
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
@@ -3993,7 +3998,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           section={section}
                           navigationParent={
                             outline?.id ??
-                            folderRow ??
+                            folderRow?.id ??
                             (section === "working" || section === "snoozed" || section === "settled"
                               ? `shelf:${section}`
                               : undefined)
@@ -4199,6 +4204,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (projectFolders !== null && item.marker === "active-placeholder") {
                         for (const folder of projectFolders) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
+                          const shared =
+                            folder.group.environmentId === visibleRemote?.environmentId;
+                          const sourceIcon = shared ? (
+                            <WagentSourceIcon />
+                          ) : (
+                            primaryIsLocal &&
+                            folder.group.environmentPresence === "local-only" &&
+                            LOCAL_DEVICE_ICON
+                          );
+                          const parent = { id: folderRow, hasSource: Boolean(sourceIcon) };
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           items.push(
                             <SidebarProjectFolderHeader
@@ -4207,16 +4222,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={toggleProjectFolder}
-                              {...(folder.group.environmentId === visibleRemote?.environmentId
-                                ? { sourceIcon: <WagentSourceIcon /> }
-                                : {
-                                    onNewThread: startThreadInProjectFolder,
-                                    onContextMenu: handleProjectFolderContextMenu,
-                                  })}
+                              sourceIcon={sourceIcon}
+                              {...(!shared && {
+                                onNewThread: startThreadInProjectFolder,
+                                onContextMenu: handleProjectFolderContextMenu,
+                              })}
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
+                            items.push(renderThreadRow(thread, "active", parent));
                           }
                           if (showMore || folder.canShowLess) {
                             items.push(
@@ -4231,7 +4245,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   onClick={() =>
                                     toggleProjectFolderShowAll(folder.group.projectKey)
                                   }
-                                  className={REVEAL_ROW_CLASS_NAME}
+                                  className={cn(
+                                    REVEAL_ROW_CLASS_NAME,
+                                    parent.hasSource && "ps-7.5",
+                                  )}
                                 >
                                   <ChevronDownIcon
                                     aria-hidden

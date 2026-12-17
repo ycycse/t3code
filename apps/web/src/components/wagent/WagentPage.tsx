@@ -352,7 +352,6 @@ function Header({
           }}
           isServerThread={false}
           activeProject={row.project}
-          showProjectIcon={false}
           parentThreadLink={null}
           onOpenThread={ignore}
           rightPanelOpen={false}

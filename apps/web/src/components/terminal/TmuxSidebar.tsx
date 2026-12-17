@@ -1,3 +1,5 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
 import { useLocation } from "@tanstack/react-router";
 import { AuthTerminalOperateScope, type EnvironmentId, type TmuxSession } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -9,12 +11,23 @@ import { cn } from "../../lib/utils";
 import { useEnvironmentQueryData, useEnvironmentQueryRefresh } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
+import { ProjectIcons } from "../ProjectIcons";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useTerminalWorkspace } from "./useTerminalWorkspace";
 
-export function useTmuxSidebar(environmentId: EnvironmentId | null, search: string) {
+type TmuxRow = TmuxSession & {
+  project: EnvironmentProject | null;
+  fallbackProjects: readonly EnvironmentProject[];
+};
+
+export function useTmuxSidebar(
+  environmentId: EnvironmentId | null,
+  projects: readonly EnvironmentProject[],
+  projectIconFallbacksByKey: ReadonlyMap<string, readonly EnvironmentProject[]>,
+  search: string,
+): TmuxRow[] {
   const allowed = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const query =
     environmentId && allowed ? terminalEnvironment.listTmux({ environmentId, input: {} }) : null;
@@ -24,8 +37,24 @@ export function useTmuxSidebar(environmentId: EnvironmentId | null, search: stri
     enabled: query !== null,
     intervalMs: sessions?.length ? 10_000 : 30_000,
   });
+  if (!sessions?.length) return [];
+  // Prefer the nearest project root, even for a detached session or a nested repository.
+  const roots = projects
+    .filter(
+      (project) =>
+        project.environmentId === environmentId && !project.isScratch && project.workspaceRoot,
+    )
+    .sort((a, b) => b.workspaceRoot.length - a.workspaceRoot.length);
   const needle = search.trim().toLowerCase();
-  return sessions?.filter(({ name }) => ("tmux " + name).toLowerCase().includes(needle)) ?? [];
+  return sessions.flatMap((session) => {
+    const { cwd } = session;
+    const project = cwd ? roots.find((p) => isSameOrInsideProjectPath(p.workspaceRoot, cwd)) : null;
+    const label = `tmux ${session.name} ${project?.title ?? ""}`;
+    if (!label.toLowerCase().includes(needle)) return [];
+    const fallbackProjects =
+      project && projectIconFallbacksByKey.get(`${environmentId}:${project.id}`);
+    return [{ ...session, project: project ?? null, fallbackProjects: fallbackProjects ?? [] }];
+  });
 }
 
 function scrollToOption(node: HTMLLIElement | null) {
@@ -39,7 +68,7 @@ export function TmuxCard({
   onEnd,
   search,
 }: {
-  session: TmuxSession;
+  session: TmuxRow;
   active: boolean;
   onOpen: (name: string) => void;
   onEnd?: (session: TmuxSession) => void;
@@ -71,9 +100,24 @@ export function TmuxCard({
         )}
       >
         <span className="flex w-full items-center gap-1.5 text-xs text-sidebar-muted-foreground">
-          <SquareTerminalIcon aria-hidden className="size-3.5" />
-          tmux
-          <span className="ml-auto text-2xs">{attached ? gt`Attached` : gt`Detached`}</span>
+          <ProjectIcons
+            sourceIcon={<SquareTerminalIcon aria-hidden className="size-4 shrink-0" />}
+            project={session.project}
+            fallbackProjects={session.fallbackProjects}
+          />
+          <span className="min-w-0 truncate">
+            {session.project?.title ? (
+              <>
+                <span className="sr-only">tmux </span>
+                {session.project.title}
+              </>
+            ) : (
+              "tmux"
+            )}
+          </span>
+          <span className="ml-auto shrink-0 text-2xs">
+            {attached ? gt`Attached` : gt`Detached`}
+          </span>
         </span>
         <span
           className={cn(
@@ -112,7 +156,7 @@ export function TmuxSidebar({
   onOpen,
 }: {
   environmentId: EnvironmentId;
-  sessions: readonly TmuxSession[];
+  sessions: readonly TmuxRow[];
   onOpen: (name: string) => void;
 }) {
   const { current, endTmux } = useTerminalWorkspace(environmentId);

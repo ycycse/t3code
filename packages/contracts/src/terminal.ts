@@ -18,6 +18,7 @@ export type TerminalEndTmuxInput = typeof TerminalEndTmuxInput.Type;
 export const TmuxSession = Schema.Struct({
   name: tmuxName,
   attached: Schema.Boolean,
+  cwd: Schema.optional(Schema.NonEmptyString),
   // A server without identity support can still be used to attach and detach.
   identity: Schema.optional(tmuxIdentity),
   workspaceTerminalIds: Schema.optional(Schema.Array(Schema.NonEmptyString)),

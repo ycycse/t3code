@@ -12,9 +12,6 @@ const state = vi.hoisted(() => ({
   faviconByCwd: new Map<string, Atom.Atom<string | null>>(),
   refresh: (() => {}) as () => void,
 }));
-vi.mock(import("../state/clientHostEnvironment"), () => ({
-  useIsClientHostEnvironment: (id) => id === "this-device",
-}));
 vi.mock(import("../state/assets"), () => ({
   projectFaviconUrlAtom: (target: { readonly cwd: string }) => {
     const byCwd = state.faviconByCwd.get(target.cwd);
@@ -55,13 +52,18 @@ it("asks for a new URL when a remote icon's URL stops loading", async () => {
   }
 });
 
-it("uses a laptop only for a local project without an icon, including the deferred preview", async () => {
+it("keeps the original project monogram across deferred and grouped fallback icons", async () => {
   const local = {
     environmentId: EnvironmentId.make("this-device"),
     workspaceRoot: "/local",
     title: "Repo",
   };
-  const remote = { ...local, environmentId: EnvironmentId.make("ssh"), workspaceRoot: "/remote" };
+  const remote = {
+    ...local,
+    title: "Build server",
+    environmentId: EnvironmentId.make("ssh"),
+    workspaceRoot: "/remote",
+  };
   state.favicon = Atom.make<string | null>(null);
   await using screen = await render(
     <div>
@@ -85,15 +87,13 @@ it("uses a laptop only for a local project without an icon, including the deferr
     </div>,
   );
   for (const name of ["local", "deferred", "group"]) {
-    const root = screen.getByTestId(name).element();
-    await expect.element(root.querySelector<SVGElement>(".lucide-laptop")).toBeVisible();
-    expect(root.querySelector('[data-slot="project-monogram"]')).toBeNull();
+    await expect.element(screen.getByTestId(name)).toHaveTextContent("RO");
   }
-  await expect.element(screen.getByTestId("ssh")).toHaveTextContent("RO");
+  await expect.element(screen.getByTestId("ssh")).toHaveTextContent("BS");
   await expect.element(screen.getByTestId("custom")).toHaveTextContent("X");
 });
 
-it("keeps a discovered project favicon in preference to the laptop", async () => {
+it("keeps a discovered project favicon in preference to the monogram", async () => {
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>';
   const url = "data:image/svg+xml," + encodeURIComponent(svg);
@@ -108,5 +108,5 @@ it("keeps a discovered project favicon in preference to the laptop", async () =>
     />,
   );
   await expect.poll(() => screen.container.querySelector("img")?.naturalWidth).toBe(16);
-  expect(screen.container.querySelector(".lucide-laptop")).toBeNull();
+  expect(screen.container.querySelector('[data-slot="project-monogram"]')).toBeNull();
 });

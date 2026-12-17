@@ -3141,6 +3141,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 
   const identityFormat = "#{pid}:#{session_id}:#{session_created}";
+  // Never let a tab or newline in a working directory create another field or client record.
+  const paneCwd = "#{?#{m/r:[[:cntrl:]],#{pane_current_path}},,#{pane_current_path}}";
   const listTmux = Effect.gen(function* () {
     if (platform === "win32") return [];
     // Match the PTY's default socket even when T3 itself started inside tmux.
@@ -3152,7 +3154,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           "default",
           "list-sessions",
           "-F",
-          identityFormat + "\t#{session_attached}\t#{session_name}",
+          identityFormat + "\t#{session_attached}\t#{session_name}\t" + paneCwd,
           ";",
           "list-clients",
           "-F",
@@ -3177,7 +3179,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
     const sessions = new Map<
       string,
-      { name: string; identity: string; attached: boolean; workspaceTerminalIds: string[] }
+      {
+        name: string;
+        identity: string;
+        attached: boolean;
+        cwd?: string;
+        workspaceTerminalIds: string[];
+      }
     >();
     for (const line of result.stdout.split("\n")) {
       const client = /^client\t(\$\d+)\t(\d+)$/u.exec(line);
@@ -3186,14 +3194,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         if (id) sessions.get(client[1]!)?.workspaceTerminalIds.push(id);
         continue;
       }
-      const match = /^(\d+:(\$\d+):\d+)\t(\d+)\t(.+)$/u.exec(line);
+      const match = /^(\d+:(\$\d+):\d+)\t(\d+)\t([^\t]+)\t([^\t]*)$/u.exec(line);
       if (!match) continue;
-      const [, identity, sessionId, attached, name] = match;
+      const [, identity, sessionId, attached, name, cwd] = match;
       if (identity && sessionId && name && TMUX_TARGET_NAME.test(name))
         sessions.set(sessionId, {
           identity,
           name,
           attached: attached !== "0",
+          ...(cwd && { cwd }),
           workspaceTerminalIds: [],
         });
     }

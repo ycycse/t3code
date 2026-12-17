@@ -9,7 +9,6 @@ export function WagentIcon({ className = "size-4" }: { className?: string }) {
   );
 }
 
-// A shared session uses its service mark in the project's icon slot.
 export function WagentSourceIcon() {
   const gt = useGT();
   const host = useWagent((state) => state.catalog?.label);

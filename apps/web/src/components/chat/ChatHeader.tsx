@@ -40,7 +40,8 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { useIsClientHostEnvironment } from "../../state/clientHostEnvironment";
+import { LOCAL_DEVICE_ICON, ProjectIcons } from "../ProjectIcons";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -69,7 +70,6 @@ interface ChatHeaderProps {
     ) => void;
   };
   activeProject: EnvironmentProject | null;
-  showProjectIcon?: boolean;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
@@ -97,7 +97,6 @@ export const ChatHeader = memo(function ChatHeader({
   isServerThread,
   externalActions,
   activeProject,
-  showProjectIcon = true,
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
@@ -299,9 +298,10 @@ export const ChatHeader = memo(function ChatHeader({
       closeRename();
     }
   };
+  const local = useIsClientHostEnvironment(activeThreadEnvironmentId);
   const projectLabel = activeProject ? (
     <>
-      {showProjectIcon && <ProjectFavicon project={activeProject} className="size-3.5" />}
+      <ProjectIcons project={activeProject} sourceIcon={local && LOCAL_DEVICE_ICON} />
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
         value={activeProjectName ?? ""}

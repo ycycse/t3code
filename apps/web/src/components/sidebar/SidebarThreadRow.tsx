@@ -132,6 +132,7 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+import { LOCAL_DEVICE_ICON, ProjectIcons } from "../ProjectIcons";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -344,7 +345,6 @@ function SidebarThreadTooltip({
     .filter((instanceId) => instanceId !== modelInstanceId)
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
-  const local = useIsClientHostEnvironment(thread.environmentId);
   const gt = useGT();
   const m = useMessages();
   return (
@@ -365,7 +365,7 @@ function SidebarThreadTooltip({
       >
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
-            {project && (!local || project.projectIcon || project.faviconPath) ? (
+            {project ? (
               <ProjectFavicon
                 project={project}
                 fallbackProjects={projectIconFallbacks}
@@ -682,6 +682,7 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  folderHasSource?: boolean;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -841,10 +842,6 @@ function withoutStraySpacers(tokens: ReadonlyArray<SidebarRowToken>) {
         tokens.slice(index + 1).some((next) => next.id !== "spacer")),
   );
 }
-
-const LOCAL_DEVICE_ICON = (
-  <EnvironmentMachineIcon aria-hidden kind="laptop" className="size-4 shrink-0 text-icon-muted" />
-);
 
 const NO_INTENT_PREFETCH = {
   onPointerEnter: undefined,
@@ -1469,23 +1466,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  // The device replaces the project icon on local cards. Keep its name in the hover card.
   const local = useIsClientHostEnvironment(props.detached ? null : thread.environmentId);
   const sourceIcon = local ? LOCAL_DEVICE_ICON : props.sourceIcon;
   const projectFavicon =
-    sourceIcon ??
-    (props.project ? (
-      <ProjectFavicon
+    sourceIcon || props.project ? (
+      <ProjectIcons
+        sourceIcon={sourceIcon}
         project={props.project}
         fallbackProjects={projectIconFallbacks}
         className={cn(
-          "size-4 shrink-0",
           variant === "outline" &&
             variantAction === "unsettle" &&
             `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
         )}
       />
-    ) : null);
+    ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
@@ -1888,8 +1883,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
-                // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                // Match the folder name after either one mark or two.
+                outline ? "ps-3" : inFolder && (props.folderHasSource ? "ps-14" : "ps-9"),
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -2478,20 +2473,18 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {(local ? LOCAL_DEVICE_ICON : props.sourceIcon) ??
-          (props.project ? (
-            <ProjectFavicon
-              project={props.project}
-              fallbackProjects={projectIconFallbacks}
-              className={cn(
-                "size-4 shrink-0 transition-opacity",
-                props.isSettled &&
-                  !props.isRouteActive &&
-                  !props.isHighlighted &&
-                  "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-              )}
-            />
-          ) : null)}
+        <ProjectIcons
+          sourceIcon={local ? LOCAL_DEVICE_ICON : props.sourceIcon}
+          project={props.project}
+          fallbackProjects={projectIconFallbacks}
+          className={cn(
+            "transition-opacity",
+            props.isSettled &&
+              !props.isRouteActive &&
+              !props.isHighlighted &&
+              "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+          )}
+        />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
             <span

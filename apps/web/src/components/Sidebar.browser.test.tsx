@@ -146,8 +146,8 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
       [
         terminalEnvironment.listTmux({ environmentId, input: {} }),
         AsyncResult.success([
-          { name: "lab", attached: false },
-          { name: "lab-notes", identity: "10:$1:20", attached: true },
+          { name: "lab", attached: false, cwd: "/projects-old" },
+          { name: "lab-notes", identity: "10:$1:20", attached: true, cwd: "/projects/local/src" },
         ]),
         { skipInitialRun: true },
       ],
@@ -159,7 +159,16 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   stack.defer(registry.mount(environmentSession.sessionStateAtom(environmentId)));
   stack.defer(registry.mount(terminalEnvironment.listTmux({ environmentId, input: {} })));
   const local = project("local");
-  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useProjects).mockReturnValue([
+    local,
+    { ...project("Parent"), environmentId, workspaceRoot: "/projects" },
+    {
+      ...project("Nested"),
+      environmentId,
+      workspaceRoot: "/projects/local",
+      projectIcon: { kind: "monogram", color: "blue", text: "N" },
+    },
+  ]);
   vi.mocked(useQuietThreadShells).mockReturnValue([
     { ...threadShell(local.id, 1), title: "lab chat" },
   ]);
@@ -178,6 +187,16 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
       </SidebarProvider>
     </RegistryContext>,
   );
+  const card = screen.getByRole("button", { name: /tmux.*Nested.*lab-notes/ }).element();
+  expect(card.querySelector(".lucide-square-terminal")).toBeTruthy();
+  expect(card.querySelector('[data-slot="project-monogram"]')?.textContent).toBe("N");
+  expect(card.textContent).toContain("Nested");
+  expect(
+    screen
+      .getByRole("button", { name: /Detached.*lab/ })
+      .element()
+      .querySelector('[data-slot="project-monogram"]'),
+  ).toBeNull();
   const end = screen.getByRole("button", { name: "End tmux session", exact: true });
   await userEvent.click(end);
   const confirm = page.getByRole("alertdialog");
@@ -194,6 +213,7 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   await userEvent.keyboard("lab{ArrowDown}");
   const choice = screen.getByRole("option", { name: /lab-notes/ });
   await expect.element(choice).toHaveAttribute("aria-selected", "true");
+  expect(choice.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe("N");
   await expect.element(screen.getByRole("option", { name: /lab chat/ })).toBeVisible();
   await userEvent.keyboard("{Enter}");
   await expect.element(search).toHaveValue("");
@@ -400,6 +420,9 @@ it.each(["reorder", "settle and pin"])(
     await expect.element(screen.getByText("Already settled")).toBeVisible();
     await expect.element(remote).toHaveAttribute("data-sidebar-parent", "shelf:settled");
     expect(remote.element().querySelector('img[src*="will-symbol"]')).toBeTruthy();
+    expect(remote.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe(
+      "RE",
+    );
     await userEvent.hover(remote);
     await userEvent.click(remote.getByRole("button", { name: "Un-settle thread" }));
     await expect.poll(rows).toEqual(order);
@@ -443,80 +466,89 @@ it.each(["reorder", "settle and pin"])(
   },
 );
 
-it("uses the project slot for a named local device even when CodeDev already has an icon", async () => {
-  using stack = new DisposableStack();
-  const previous = getClientSettings();
-  stack.defer(() => __setClientSettingsForTests(previous));
-  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-  const local = {
-    ...project("CodeDev"),
-    projectIcon: { kind: "monogram", color: "blue", text: "C" } as const,
-  };
-  const ssh = { ...project("ServerRepo"), environmentId: EnvironmentId.make("ssh") };
-  const mac = "My MacBook Pro";
-  vi.mocked(useProjects).mockReturnValue([local, ssh]);
-  vi.mocked(useQuietThreadShells).mockReturnValue([
-    {
-      ...threadShell(local.id, 1),
-      title: "Unspecified Test Request",
-      branch: null,
-      worktreePath: null,
-    },
-    {
-      ...threadShell(ssh.id, 2),
-      environmentId: ssh.environmentId,
-      title: "Remote job",
-      branch: null,
-      worktreePath: null,
-    },
-  ]);
-  vi.mocked(useEnvironmentIdentities).mockReturnValue([
-    { environmentId: local.environmentId, label: mac },
-    { environmentId: ssh.environmentId, label: "Build server" },
-  ]);
-  vi.mocked(useEnvironmentMachines).mockReturnValue(
-    new Map([
-      [local.environmentId, "laptop"],
-      [ssh.environmentId, "server"],
-    ]),
-  );
-  using _desktop = stubGlobal("desktopBridge", {
-    getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
-    getLocalEnvironmentBootstraps: () => [],
-    getLocalEnvironmentEnabled: () => false,
-  });
-  const registry = AtomRegistry.make();
-  stack.defer(() => registry.dispose());
-  registry.set(hostEnvironmentIdAtom, local.environmentId);
-  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
-  stack.defer(() => vi.mocked(useEnvironmentMachines).mockRestore());
-  await using screen = await render(
-    <RegistryContext value={registry}>
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>
-    </RegistryContext>,
-  );
-  const card = screen.container.querySelector<HTMLElement>(
-    '[data-thread-item$="thread-1"] [data-testid="sidebar-row-card"] > div',
-  )!;
-  expect(card.children).toHaveLength(2);
-  const firstLine = card.children[0]!;
-  expect(firstLine.textContent).toContain("CodeDev");
-  expect(firstLine.querySelector(".lucide-laptop")).toBeTruthy();
-  expect(card.querySelector('[data-slot="project-monogram"]')).toBeNull();
-  expect(card.textContent).not.toContain(mac);
-  expect(card.querySelectorAll(".lucide-laptop")).toHaveLength(1);
-  expect(card.children[1]?.textContent).toContain("Unspecified Test Request");
-  const other = screen.container.querySelector('[data-thread-item$="thread-2"]')!;
-  expect(other.textContent).toContain("Build server");
-  expect(other.querySelector(".lucide-laptop")).toBeNull();
-  const search = screen.getByRole("combobox", { name: "Search threads" });
-  await search.fill("Unspecified Test Request");
-  const result = screen.getByRole("option", { name: /Unspecified Test Request/ });
-  await expect.element(result).toBeVisible();
-  expect(result.element().querySelector(".lucide-laptop")).toBeTruthy();
-});
+it.each([
+  { projectIcon: { kind: "monogram", color: "blue", text: "C" }, expected: "C" },
+  { projectIcon: null, expected: "CV" },
+] as const)(
+  "shows the project icon $expected beside the laptop in local cards and search",
+  async ({ projectIcon, expected }) => {
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const local = {
+      ...project("CodeDev"),
+      projectIcon,
+    };
+    const ssh = { ...project("ServerRepo"), environmentId: EnvironmentId.make("ssh") };
+    const mac = "My MacBook Pro";
+    vi.mocked(useProjects).mockReturnValue([local, ssh]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...threadShell(local.id, 1),
+        title: "Unspecified Test Request",
+        branch: null,
+        worktreePath: null,
+      },
+      {
+        ...threadShell(ssh.id, 2),
+        environmentId: ssh.environmentId,
+        title: "Remote job",
+        branch: null,
+        worktreePath: null,
+      },
+    ]);
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: local.environmentId, label: mac },
+      { environmentId: ssh.environmentId, label: "Build server" },
+    ]);
+    vi.mocked(useEnvironmentMachines).mockReturnValue(
+      new Map([
+        [local.environmentId, "laptop"],
+        [ssh.environmentId, "server"],
+      ]),
+    );
+    using _desktop = stubGlobal("desktopBridge", {
+      getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+      getLocalEnvironmentBootstraps: () => [],
+      getLocalEnvironmentEnabled: () => false,
+    });
+    const registry = AtomRegistry.make();
+    stack.defer(() => registry.dispose());
+    registry.set(hostEnvironmentIdAtom, local.environmentId);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    stack.defer(() => vi.mocked(useEnvironmentMachines).mockRestore());
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </RegistryContext>,
+    );
+    const card = screen.container.querySelector<HTMLElement>(
+      '[data-thread-item$="thread-1"] [data-testid="sidebar-row-card"] > div',
+    )!;
+    expect(card.children).toHaveLength(2);
+    const firstLine = card.children[0]!;
+    expect(firstLine.textContent).toContain("CodeDev");
+    expect(firstLine.querySelector(".lucide-laptop")).toBeTruthy();
+    expect(firstLine.querySelector('[data-slot="project-monogram"]')?.textContent).toBe(expected);
+    expect(card.textContent).not.toContain(mac);
+    expect(card.querySelectorAll(".lucide-laptop")).toHaveLength(1);
+    expect(card.children[1]?.textContent).toContain("Unspecified Test Request");
+    const other = screen.container.querySelector('[data-thread-item$="thread-2"]')!;
+    expect(other.textContent).toContain("Build server");
+    expect(other.querySelector(".lucide-laptop")).toBeNull();
+    const search = screen.getByRole("combobox", { name: "Search threads" });
+    await search.fill("Unspecified Test Request");
+    const result = screen.getByRole("option", { name: /Unspecified Test Request/ });
+    await expect.element(result).toBeVisible();
+    expect(result.element().querySelector(".lucide-laptop")).toBeTruthy();
+    expect(result.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe(
+      expected,
+    );
+  },
+);
 
 describe("sidebar header new thread", () => {
   it.each([

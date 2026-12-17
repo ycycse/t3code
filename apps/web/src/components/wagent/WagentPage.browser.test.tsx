@@ -128,7 +128,8 @@ it("keeps an uncertain send on the original session when switching conversations
   expect(screen.container.querySelector(".messages-timeline-scroll")).toBeTruthy();
   const row = screen.getByRole("button", { name: /^Alpha/ }).element();
   await expectWillMark(row);
-  expect(row.querySelector('[data-slot="project-monogram"]')).toBeNull();
+  const projectMark = row.querySelector<HTMLElement>('[data-slot="project-monogram"]')!;
+  await expect.element(projectMark).toHaveTextContent("PT");
   expect(row.textContent).not.toContain("localhost:4173");
   expect(row.querySelectorAll('img[src*="will-symbol"]')).toHaveLength(1);
   const mark = row.querySelector<HTMLElement>('[aria-label="WAgent · localhost:4173"]')!;
@@ -144,14 +145,23 @@ it("keeps an uncertain send on the original session when switching conversations
   expect(
     Math.abs(mark.getBoundingClientRect().top - name.getBoundingClientRect().top),
   ).toBeLessThan(4);
+  expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(
+    projectMark.getBoundingClientRect().left,
+  );
+  expect(projectMark.getBoundingClientRect().right).toBeLessThanOrEqual(
+    name.getBoundingClientRect().left,
+  );
   await userEvent.hover(mark);
   await expect.element(page.getByText("WAgent · localhost:4173", { exact: true })).toBeVisible();
   await userEvent.unhover(mark);
-  await expectWillMark(screen.container.querySelector("[data-chat-header]")!);
+  const header = screen.container.querySelector("[data-chat-header]")!;
+  await expectWillMark(header);
+  expect(header.querySelector('[data-slot="project-monogram"]')?.textContent).toBe("PT");
   const search = screen.getByRole("combobox", { name: "Search threads" });
   await search.fill("Beta");
   const result = screen.getByRole("option", { name: /^Beta/ });
   await expectWillMark(result.element());
+  expect(result.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe("PT");
   await userEvent.click(result);
   await expect.element(screen.getByText("Reply for Beta")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /^Alpha/ }));
@@ -583,7 +593,17 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
   await expect.element(alpha).toBeVisible();
   const folder = screen.container.querySelector("[data-project-folder]")!;
   await expectWillMark(folder);
-  expect(folder.querySelector('[data-slot="project-monogram"]')).toBeNull();
+  expect(folder.querySelector('[data-slot="project-monogram"]')?.textContent).toBe("SE");
+  expect(alpha.element().querySelector('[data-slot="project-monogram"]')).toBeNull();
+  const folderName = screen
+    .getByText("Sample", { exact: true })
+    .all()
+    .find((label) => folder.contains(label.element()))!;
+  const childTitle = alpha.getByText("Alpha", { exact: true });
+  expect(childTitle.element().getBoundingClientRect().left).toBeCloseTo(
+    folderName.element().getBoundingClientRect().left,
+    0,
+  );
   expect(alpha.element().querySelector('img[src*="will-symbol"]')).toBeNull();
   await act(async () => {
     await refreshCatalog("c");

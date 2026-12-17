@@ -12,7 +12,7 @@ Open **Terminal workspace** from the bottom of the sidebar, or search for `tmux`
 
 ### Switch or end tmux sessions
 
-The **tmux** group shows sessions on the primary host’s default tmux socket, including those started outside the app. Clear the project filter to see them. Choose a card to switch to its tab or attach to the session. Type a session name into sidebar search and use the arrow keys and Enter to open a result.
+The **tmux** group shows sessions on the primary host’s default tmux socket, including those started outside the app. Clear the project filter to see them. Choose a card to switch to its tab or attach to the session. If the active pane is inside a project, the card shows its icon and name beside the terminal icon. For nested projects, the closest enclosing project wins. Search by session or project name, then use the arrow keys and Enter to open a result.
 
 **Attached** means at least one client is connected. **Detached** sessions keep running and stay in the sidebar. The list refreshes while you use the app and drops ended sessions. SSH sessions on other machines and custom tmux sockets have separate lists.
 

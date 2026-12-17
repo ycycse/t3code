@@ -3,13 +3,12 @@ import {
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
 } from "@t3tools/shared/projectFavicon";
-import { FolderCodeIcon, LaptopIcon } from "lucide-react";
+import { FolderCodeIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { createElement, lazy, Suspense, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { projectFaviconUrlAtom, refreshProjectFaviconUrl } from "../state/assets";
-import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { deriveProjectIdentity } from "../projectIdentity";
 import { projectIconColorClassName } from "../projectIconColors";
 import { ProjectMonogram } from "./ProjectMonogram";
@@ -44,8 +43,8 @@ interface ProjectFaviconProps {
   readonly fallbackIcon?: ComponentType<{ className?: string }> | undefined;
   /** Projects whose icon to show, in order, when this project has none. */
   readonly fallbackProjects?: ReadonlyArray<ProjectFaviconProject>;
-  /** Keep the original project identity while looking for a grouped project’s icon. */
-  readonly fallbackProject?: ProjectFaviconProject;
+  /** The monogram shown when none of them has an icon. Defaults to this project's title. */
+  readonly monogramTitle?: string;
   /** Defers automatic icon URL requests until the icon stays visible briefly. */
   readonly defer?: boolean | undefined;
 }
@@ -126,7 +125,7 @@ function previewProjectIcon(input: ProjectFaviconProps): ReactNode {
     <ProjectFaviconFallback
       className={input.className}
       icon={input.fallbackIcon ?? FolderCodeIcon}
-      project={input.fallbackProject ?? input.project}
+      projectName={input.monogramTitle ?? input.project.title}
     />
   );
 }
@@ -188,7 +187,7 @@ function AutomaticProjectFavicon(input: ProjectFaviconProps) {
   };
   const src = useAtomValue(projectFaviconUrlAtom(target));
   const FallbackIcon = input.fallbackIcon ?? FolderCodeIcon;
-  const fallbackProject = input.fallbackProject ?? project;
+  const monogramTitle = input.monogramTitle ?? project.title;
 
   if (!src || isProjectFaviconFallbackUrl(src)) {
     const [nextProject, ...laterProjects] = input.fallbackProjects ?? [];
@@ -199,7 +198,7 @@ function AutomaticProjectFavicon(input: ProjectFaviconProps) {
           className={input.className}
           fallbackIcon={input.fallbackIcon}
           fallbackProjects={laterProjects}
-          fallbackProject={fallbackProject}
+          monogramTitle={monogramTitle}
         />
       );
     }
@@ -207,7 +206,7 @@ function AutomaticProjectFavicon(input: ProjectFaviconProps) {
       <ProjectFaviconFallback
         className={input.className}
         icon={FallbackIcon}
-        project={fallbackProject}
+        projectName={monogramTitle}
       />
     );
   }
@@ -224,7 +223,7 @@ function AutomaticProjectFavicon(input: ProjectFaviconProps) {
       src={src}
       className={input.className}
       fallbackIcon={FallbackIcon}
-      fallbackProject={fallbackProject}
+      fallbackProjectName={monogramTitle}
       // An icon too large to cache inline loads from a signed URL that expires.
       onRemoteLoadError={() => refreshProjectFaviconUrl(target)}
     />
@@ -235,21 +234,15 @@ function ProjectFaviconFallback({
   className,
   icon: Icon,
   emoji,
-  project,
+  projectName,
 }: {
   readonly className?: string | undefined;
   readonly icon: ComponentType<{ className?: string }>;
   readonly emoji?: string | undefined;
-  readonly project?: ProjectFaviconProject;
+  readonly projectName?: string | undefined;
 }) {
-  const isLocal = useIsClientHostEnvironment(project?.environmentId ?? null);
-  if (isLocal) {
-    return (
-      <LaptopIcon aria-hidden className={cn("size-3.5 shrink-0 text-icon-muted", className)} />
-    );
-  }
-  if (project?.title.trim()) {
-    const identity = deriveProjectIdentity(project.title);
+  if (projectName && projectName.trim().length > 0) {
+    const identity = deriveProjectIdentity(projectName);
     return (
       <ProjectMonogram text={identity.monogram} color={identity.color} className={className} />
     );
@@ -276,13 +269,13 @@ function ProjectFaviconImage({
   src,
   className,
   fallbackIcon: FallbackIcon,
-  fallbackProject,
+  fallbackProjectName,
   onRemoteLoadError,
 }: {
   readonly src: string;
   readonly className?: string | undefined;
   readonly fallbackIcon: ComponentType<{ className?: string }>;
-  readonly fallbackProject: ProjectFaviconProject;
+  readonly fallbackProjectName?: string | undefined;
   readonly onRemoteLoadError: () => void;
 }) {
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(() =>
@@ -304,7 +297,7 @@ function ProjectFaviconImage({
         <ProjectFaviconFallback
           className={className}
           icon={FallbackIcon}
-          project={fallbackProject}
+          projectName={fallbackProjectName}
         />
       ) : null}
       {displayedSrc ? (

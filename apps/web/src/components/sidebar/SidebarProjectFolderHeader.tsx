@@ -12,9 +12,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { useIsClientHostEnvironment } from "../../state/clientHostEnvironment";
-import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { ProjectIcons } from "../ProjectIcons";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -59,7 +57,6 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
   const rowId = sidebarFolderRowId(group.projectKey);
-  const local = useIsClientHostEnvironment(group.environmentId);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
   const dot = hasHiddenThreads
@@ -97,20 +94,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         }}
         className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
       >
-        {props.sourceIcon ??
-          (local && group.environmentPresence === "local-only" ? (
-            <EnvironmentMachineIcon
-              aria-hidden
-              kind="laptop"
-              className="size-4 shrink-0 text-icon-muted"
-            />
-          ) : (
-            <ProjectFavicon
-              project={group}
-              fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-              className="size-4 shrink-0"
-            />
-          ))}
+        <ProjectIcons
+          sourceIcon={props.sourceIcon}
+          project={group}
+          fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+        />
         <span
           className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
           dir={textDirection(group.displayName)}

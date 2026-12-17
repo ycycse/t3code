@@ -1,6 +1,10 @@
-> **T3 WAgent for Apple Silicon** · [Download the latest build](https://github.com/ycycse/t3code/releases/latest) · [Set up WAgent](docs/user/remote-access.md#personal-apple-silicon-build) · [Publish an update](docs/operations/wagent-releases.md)
+> **WAgent 桌面版 · Apple Silicon**　[下载应用](https://github.com/ycycse/t3code/releases/latest) · [中文使用、开发与发布指南](docs/operations/wagent-guide.zh-CN.md) · [发布手册](docs/operations/wagent-releases.md)
 >
-> This community fork connects to your own WAgent Companion. The links below describe upstream T3 Code.
+> 当前是 `feature/ssh-wagent`。本地开发和试装无需发布私钥。连接共享会话需要你自己的 Companion 地址和账号。
+>
+> **T3 WAgent for Apple Silicon** · [Install and connect](docs/user/remote-access.md#personal-apple-silicon-build) · [Development setup](docs/operations/00_development.md) · [Publish an update](docs/operations/wagent-releases.md)
+>
+> Run `vp i` and `vp run dev:desktop` on this branch to try the integration. This is an unofficial fork. The links below describe upstream T3 Code.
 
 <p align="center">
   <a href="https://t3.codes">

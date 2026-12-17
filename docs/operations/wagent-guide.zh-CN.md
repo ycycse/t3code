@@ -1,0 +1,147 @@
+# T3 WAgent 桌面版开发与发布指南
+
+这是 [ycycse/t3code](https://github.com/ycycse/t3code) 的 Apple 芯片 Mac 分支。桌面端基于 T3 Code `v0.1.16`，把已有的 WAgent Companion 共享会话接到 T3。你可以只用本地会话、tmux 和文件阅读器。
+
+| 我想做什么            | 从这里开始                | 需要发布私钥吗     |
+| --------------------- | ------------------------- | ------------------ |
+| 直接使用              | [安装与连接](#安装与连接) | 不需要             |
+| 改代码、跑测试        | [本地开发](#本地开发)     | 不需要             |
+| 生成可运行的 Mac 应用 | [本地试装](#本地试装)     | 不需要             |
+| 给已有用户推送更新    | [发布更新](#发布更新)     | 需要原发布方的私钥 |
+| 维护自己的发行版      | [独立发行](#独立发行)     | 使用自己的密钥     |
+
+## 安装与连接
+
+1. 从 [GitHub Releases](https://github.com/ycycse/t3code/releases/latest) 下载 `T3-WAgent-<构建号>-arm64.dmg`。将 `T3 WAgent.app` 拖到可写的应用程序目录，推出镜像，再启动安装的副本。请保持文件名不变，更新器按这个名称识别安装位置。社区包使用 ad hoc 签名，未经过 Apple 公证。
+2. 只用本地功能时，打开一个本机项目即可。需要共享会话时，点击侧栏搜索框旁的紫色图标，或在本机的 **设置 → 智能体提供方 → WAgent** 中连接。输入自己部署的 Companion 根地址，例如 `https://companion.example.org`，不要附加路径、查询参数或账号。优先使用 HTTPS。
+3. 登录后可从侧栏打开共享会话，点紫色加号新建远端会话。铅笔按钮用于本地新会话。要引用终端输出，打开 **终端工作区**，选中输出并右键选择 **添加到聊天**，检查目标和内容后再发送。在本地项目会话按 **⌘O** 可打开文件阅读器。
+
+桌面端通过 HTTP 和 SSE 访问 Companion。安装或更新桌面端不会安装或升级服务器。默认数据目录为 `~/Library/Application Support/T3 WAgent/profile`。从 Build 11 起，应用菜单里的 **检查更新** 读取本仓库的最新正式版，安装前会请你确认重启。先保存草稿。
+
+更多操作见 [共享会话和权限](../user/remote-access.md#wagent-shared-sessions-on-desktop) 与 [tmux、分离和结束会话](../user/terminal.md#independent-terminal-workspace)。
+
+## 本地开发
+
+### 获取源码
+
+默认分支 `main` 保留上游代码。运行本项目请用 `feature/ssh-wagent`。下列目录布局让打包缓存、安装包和密钥都留在 Git 仓库外。后面的命令都在 `t3code` 根目录执行。
+
+```sh
+git clone --branch feature/ssh-wagent https://github.com/ycycse/t3code.git t3-wagent/outputs/t3code
+cd t3-wagent/outputs/t3code
+git branch --show-current
+```
+
+已有普通克隆可执行 `git fetch origin` 和 `git switch feature/ssh-wagent`。如果只克隆了 `main`，可以用上面的命令另建目录。要复现某次公开构建，请检出对应的 `wagent-build-<构建号>` 标签。
+
+### 安装依赖并启动
+
+准备 Git、Xcode 命令行工具（可运行 `xcode-select --install`）和 [项目指定的 Node.js 与 pnpm](../../package.json)。当前分支使用 Node.js `26.14.0` 和 pnpm `12.26.0`。安装 tmux 后才能接入已有 tmux 会话。开发运行无需安装上游桌面应用。
+
+只开发桌面端时可用以下命令。它会安装桌面、网页、服务端、脚本和提交检查所需的工作区包。需要移动端、官网或全仓检查时，按 [上游开发说明](00_development.md) 用 `vp i` 安装完整工作区。
+
+```sh
+node --version
+pnpm --version
+pnpm --filter @t3tools/monorepo --filter @t3tools/scripts... \
+  --filter @t3tools/oxlint-plugin-t3code... \
+  --filter @t3tools/desktop... --filter @t3tools/web... --filter t3... \
+  install --frozen-lockfile
+
+export PATH="$PWD/node_modules/.bin:$PATH"
+vp run --filter @t3tools/desktop ensure:electron
+```
+
+在独立目录启动开发版。保留 `dev_data` 的值可以复用这次的测试数据。新开终端后，如果没有全局安装 `vp`，请再次执行上面的 `export PATH`。
+
+```sh
+dev_data="$(mktemp -d)"
+T3CODE_DESKTOP_PROFILE_ROOT="$dev_data/desktop" \
+  vp run dev:desktop --home-dir "$dev_data/local" --no-seed
+```
+
+看到 Electron 窗口和侧栏的紫色入口即可检查登录页。使用测试账号验证远端功能，按 **Ctrl+C** 停止开发进程。仅运行 `vp run dev` 会启动浏览器版，无法验证桌面登录、IPC 和更新。不要把开发目录指向正式数据，也不要手工设置 `VITE_HTTP_URL` 或 `VITE_WS_URL`。
+
+### 源码入口与测试
+
+| 想改的行为                           | 源码入口                                                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 登录、服务地址校验、远端请求和事件流 | [桌面客户端](../../apps/desktop/src/wagent/client.ts) · [IPC](../../apps/desktop/src/ipc/methods/wagent.ts)                                       |
+| 请求与响应格式、审批                 | [共享契约](../../packages/contracts/src/wagent.ts) · [审批契约](../../packages/contracts/src/wagentApprovals.ts)                                  |
+| 会话列表、消息、模型、追问和草稿     | [界面组件](../../apps/web/src/components/wagent) · [会话状态](../../apps/web/src/components/wagent/store.ts)                                      |
+| 终端引用、文件预览                   | [终端工作区](../../apps/web/src/components/terminal/TerminalWorkspace.tsx) · [文件预览](../../apps/web/src/components/files/FilePreviewPanel.tsx) |
+| 打包、签名、下载和安装               | [Mac 打包脚本](../../scripts/build-wagent-mac.mjs) · [更新器](../../apps/desktop/src/wagent/updates.ts)                                           |
+
+下列测试使用模拟服务或本地数据，不需要真实 WAgent 账号。首次运行浏览器测试要下载 Chromium。
+
+```sh
+node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+vp test run apps/desktop/src/wagent/client.test.ts \
+  apps/desktop/src/wagent/updates.test.ts \
+  apps/web/src/components/wagent/WagentPage.browser.test.tsx \
+  apps/web/src/components/terminal/TerminalQuoteDialog.browser.test.tsx \
+  apps/web/src/components/files/FilePreviewPanel.test.ts
+```
+
+推送前执行 `vp run check:changed origin/feature/ssh-wagent`。这里的 `origin` 指你克隆的 WAgent 仓库。若只安装了桌面依赖，全仓检查提示缺少 Astro 或移动端模块时，先安装完整工作区。
+
+## 本地试装
+
+[打包脚本](../../scripts/build-wagent-mac.mjs) 目前只支持 Apple 芯片 Mac。它复用 `/Applications/T3 Code (Beta).app` 中的生产依赖和原生辅助工具，因此需要匹配的上游 `0.1.16` 版本及相同的 Electron 框架版本。桌面主进程、前端和服务端由当前源码构建。没有匹配的上游应用时，仍可用前面的开发命令运行。
+
+```sh
+vp run build:desktop
+staged="$(node scripts/build-wagent-mac.mjs 1 --stage-only)"
+app="${staged#Staged: }"
+printf '%s\n' "$app"
+codesign --verify --deep --strict "$app"
+T3_WAGENT_DATA_DIR="$(mktemp -d)" "$app/Contents/MacOS/T3 WAgent"
+```
+
+`1` 是本次试装用的编号。`--stage-only` 会在 `../../work/packaging/stage-*/` 生成独立应用，不读取发布私钥，也不会生成 DMG 或改写更新清单。上面的启动命令使用临时配置，退出后可以删除自己创建的试装目录。
+
+### 常见问题
+
+| 现象                                                                 | 排查方法                                                                                                          |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 没有紫色图标                                                         | 用 `git branch --show-current` 核对分支，确认运行的是 Electron 桌面端。浏览器版没有桌面登录入口。                 |
+| 登录页提示地址不正确                                                 | 从浏览器地址中去掉会话路径和查询参数，只保留协议、主机和可选端口。                                                |
+| `The local dependency source must match this checkout and Electron.` | 核对上游应用版本，再运行 `vp run --filter @t3tools/desktop ensure:electron`。找不到匹配的上游包时可继续用开发版。 |
+| 报错找不到 `release-key.pem`                                         | 仅在本机体验请加 `--stage-only`。正式发布请在保管对应私钥的签名机上执行。                                         |
+
+## 发布更新
+
+只有持有当前渠道签名密钥的维护者才能给已有用户发布更新。完整命令和校验步骤见 [发布操作手册](wagent-releases.md)。
+
+1. 核对目标仓库、分支与提交，完成测试和试装。选一个高于**所有已分发构建**的正整数，包括未公开的本地构建。应用版本号与更新用的构建号相互独立。
+2. 在签名机运行 `vp run build:desktop`，再运行 `node scripts/build-wagent-mac.mjs "$build"`。不加 `--stage-only` 时会立即改写本地 `latest.json`，不会自动发布到 GitHub。
+3. 验证 DMG、签名和构建号。把 `wagent-build-<构建号>` 标签指向打包时的确切提交。给同一条正式 Release 附上 `T3-WAgent-<构建号>-arm64.dmg` 和 `latest.json` 两个文件，标为 **Latest**。
+4. 从公开地址重新核对两个附件，在旧版本的独立副本中验证 **检查更新**。发现问题时用更高的构建号修复，保留已发布的标签和文件。
+
+## 独立发行
+
+如果你维护自己的 fork，请先确定独立的发布仓库、产品标识和数据目录。更新器里的仓库地址与打包脚本里的公钥都是固定值。只修改 Git remote 不会改变客户端检查更新的地址。
+
+- 在自己的签名机生成 Ed25519 密钥对，仅将公钥写入打包脚本。私钥保存在仓库外的 `../../work/packaging/release-key.pem`，限制读取权限并单独备份。请勿把私钥、真实服务地址、登录信息、用户数据或整个打包目录放进提交或发布附件。
+- 同步修改 [更新器](../../apps/desktop/src/wagent/updates.ts) 的 `releases` 和[对应测试](../../apps/desktop/src/wagent/updates.test.ts)中的地址。修改包名、签名消息前缀或应用标识时，打包端和验证端必须一起改。检查 [上游商标与分发说明](../../TRADEMARK.md)。
+- 使用新密钥的首个版本需要用户手动安装。旧渠道只信任原公钥，无法通过更换 GitHub 地址迁移信任关系。
+
+### 首次生成自己的发布密钥
+
+仅在创建独立渠道时执行一次。下面的命令用 Node.js 生成密钥，私钥已存在时会停止。它只在终端打印公钥。维护已有渠道时应使用原密钥，**不要重新生成**。
+
+```sh
+node --input-type=module <<'NODE'
+import { generateKeyPairSync } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+
+const dir = "../../work/packaging";
+mkdirSync(dir, { recursive: true, mode: 0o700 });
+const pair = generateKeyPairSync("ed25519");
+const key = pair.privateKey.export({ format: "pem", type: "pkcs8" });
+writeFileSync(dir + "/release-key.pem", key, { mode: 0o600, flag: "wx" });
+console.log(pair.publicKey.export({ format: "pem", type: "spki" }));
+NODE
+```
+
+将输出中从 `-----BEGIN PUBLIC KEY-----` 到 `-----END PUBLIC KEY-----` 的部分替换到 [打包脚本](../../scripts/build-wagent-mac.mjs) 的 `publicKey`，保留 PEM 末尾的一个换行。把同一份公钥另存为可信的 `.pem` 文件，首次发布时可用它进行[签名校验](wagent-releases.md#3-verify-both-files-before-uploading)。

@@ -1,3 +1,9 @@
+> **WAgent 桌面版 · Apple Silicon**　[下载应用](https://github.com/ycycse/t3code/releases/latest) · [中文使用、开发与发布指南](https://github.com/ycycse/t3code/blob/feature/ssh-wagent/docs/operations/wagent-guide.zh-CN.md) · [发布手册](https://github.com/ycycse/t3code/blob/feature/ssh-wagent/docs/operations/wagent-releases.md)
+>
+> WAgent 源码在 [`feature/ssh-wagent`](https://github.com/ycycse/t3code/tree/feature/ssh-wagent)。普通克隆后运行 `git switch feature/ssh-wagent`，再按指南启动桌面端。下方是上游 T3 Code 的说明。
+>
+> For this unofficial desktop fork, switch to [`feature/ssh-wagent`](https://github.com/ycycse/t3code/tree/feature/ssh-wagent) before building. [Download for Mac](https://github.com/ycycse/t3code/releases/latest) · [Release runbook](https://github.com/ycycse/t3code/blob/feature/ssh-wagent/docs/operations/wagent-releases.md)
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />

@@ -17,6 +17,7 @@ async function companion() {
   const loginStarted = Promise.withResolvers<void>();
   const writes: unknown[] = [];
   const state = {
+    explorer: true,
     unavailable: false,
     holdStream: false,
     holdLogin: false,
@@ -62,6 +63,28 @@ async function companion() {
       return res.writeHead(401).end();
     if (path === "/api/auth/context") return json({ draftScope: "scope" });
     if (req.headers["x-wagent-draft-scope"] !== "scope") return res.writeHead(401).end();
+    if (path === "/api/wagent/capabilities")
+      return json({ capabilities: state.explorer ? ["file-explorer-v1"] : [] });
+    if (path?.startsWith("/api/wagent/sessions/abc/file-explorer/") && req.method === "POST") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const data = JSON.parse(raw);
+      writes.push(data);
+      if (path.endsWith("/list"))
+        return json({
+          entries: [{ name: "a.md", kind: "file" }],
+          nextCursor: null,
+          previousCursor: null,
+          privateField: "secret",
+        });
+      if (path.endsWith("/meta")) return json({ version: "a".repeat(64), size: 3 });
+      if (path.endsWith("/range")) {
+        if (data.version !== "a".repeat(64)) return res.writeHead(409).end();
+        return res
+          .writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": 3 })
+          .end("abc");
+      }
+    }
     if (path === "/api/wagent/new-session-options?harness=claude&source=a%2Bb")
       return json({
         defaultCwd: "/remote",
@@ -1205,4 +1228,47 @@ it("only issues Claude side questions when advertised and binds them to the nati
       },
     },
   ]);
+});
+
+it("reads a versioned range only through a supported, authenticated Companion", async () => {
+  await using c = await companion();
+  const target = { ...c.target, path: "/project/a.md" };
+  const root = { ...c.target, op: "listFiles" as const, path: "/project", includeHidden: false };
+  c.state.explorer = false;
+  expect(await c.invoke(root)).toEqual({ type: "filesUnsupported" });
+  expect(c.writes).toEqual([]);
+  c.state.explorer = true;
+  expect(await c.invoke(root)).toEqual({
+    type: "directory",
+    page: { entries: [{ name: "a.md", kind: "file" }], nextCursor: null, previousCursor: null },
+  });
+  expect(await c.invoke({ op: "fileInfo", ...target })).toEqual({
+    type: "fileInfo",
+    file: { size: 3, version: "a".repeat(64) },
+  });
+  const range = {
+    op: "fileRange" as const,
+    ...target,
+    version: "a".repeat(64),
+    offset: 0,
+    length: 3,
+  };
+  expect(await c.invoke(range)).toEqual({ type: "fileRange", base64: "YWJj" });
+  expect(c.writes.at(-1)).toEqual({
+    target: { kind: "path", path: target.path },
+    version: range.version,
+    offset: 0,
+    length: 3,
+  });
+  expect(await c.invoke({ ...range, version: "b".repeat(64) })).toEqual({
+    type: "error",
+    code: "conflict",
+  });
+  expect(await c.invoke({ ...range, length: 4 })).toEqual({ type: "error", code: "invalid" });
+  expect(() => decodeRequest({ ...range, length: 1048577 })).toThrow();
+  expect(() => decodeRequest({ ...range, sessionId: "../abc" })).toThrow();
+  expect(await c.invoke({ ...range, connection: "old" })).toEqual({
+    type: "error",
+    code: "expired",
+  });
 });

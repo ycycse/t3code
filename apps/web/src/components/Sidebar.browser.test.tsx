@@ -58,6 +58,7 @@ import {
   workspaceKey,
   openWorkspaceTmux,
   closingWorkspaceTabs,
+  type TerminalGroup,
 } from "./terminal/useTerminalWorkspace";
 import {
   useEnvironmentIdentities,
@@ -172,13 +173,19 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   vi.mocked(useQuietThreadShells).mockReturnValue([
     { ...threadShell(local.id, 1), title: "lab chat" },
   ]);
-  openWorkspaceTmux(environmentId, "lab-notes", "create-or-attach");
-  const read = () =>
-    JSON.parse(localStorage.getItem(key)!) as {
-      active: string;
-      tabs: { id: string; tmux: string }[];
+  // Existing single-workspace installs keep terminal ids when switching for the first time.
+  const id = "existing-shell";
+  localStorage.setItem(
+    key,
+    JSON.stringify({ tabs: [{ id, tmux: null, label: "Shell 1" }], active: id }),
+  );
+  const read = () => {
+    const data = JSON.parse(localStorage.getItem(key)!) as {
+      selected: string;
+      groups: readonly TerminalGroup[];
     };
-  const id = read().active;
+    return data.groups.find((g) => g.id === data.selected)!;
+  };
   await using screen = await render(
     <RegistryContext value={registry}>
       <ConfirmDialogHost />
@@ -210,7 +217,21 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   await expect.element(confirm.getByText(/Running jobs may stop/)).toBeVisible();
   await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
   await expect.element(confirm).not.toBeInTheDocument();
-  expect(read().active).toBe(id);
+  const legacy = screen.getByRole("button", { name: /Terminal workspace.*Shell 1/ });
+  await expect.element(legacy).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "New workspace" }));
+  const dialog = page.getByRole("dialog");
+  await userEvent.fill(dialog.getByRole("textbox"), "Evaluation");
+  await userEvent.click(dialog.getByRole("button", { name: "Create", exact: true }));
+  expect(read()).toMatchObject({ name: "Evaluation", tabs: [] });
+  const labId = openWorkspaceTmux(environmentId, "lab-notes", "create-or-attach");
+  openWorkspaceTmux(environmentId, "metrics", "create-or-attach");
+  await userEvent.click(legacy);
+  expect(read()).toMatchObject({ active: id, tabs: [{ id }] });
+  await userEvent.click(screen.getByRole("button", { name: "Rename workspace" }).first());
+  await userEvent.fill(dialog.getByRole("textbox"), "Training");
+  await userEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  expect(read()).toMatchObject({ name: "Training", active: id, tabs: [{ id }] });
   await expect.element(screen.getByRole("button", { name: /lab-notes/ })).toBeVisible();
   const search = screen.getByRole("combobox", { name: "Search threads" });
   await userEvent.click(search);
@@ -222,14 +243,19 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   await userEvent.keyboard("{Enter}");
   await expect.element(search).toHaveValue("");
   expect(screen.router!.state.location.pathname).toBe("/terminal");
-  expect(read()).toMatchObject({ active: id, tabs: [{ id, tmux: "lab-notes", attachOnly: true }] });
-  closingWorkspaceTabs.add(id);
-  stack.defer(() => closingWorkspaceTabs.delete(id));
-  await userEvent.click(screen.getByRole("button", { name: /lab-notes/ }));
+  expect(read()).toMatchObject({
+    name: "Evaluation",
+    active: labId,
+    tabs: [{ id: labId, tmux: "lab-notes", attachOnly: true }, { tmux: "metrics" }],
+  });
+  closingWorkspaceTabs.add(labId);
+  stack.defer(() => closingWorkspaceTabs.delete(labId));
+  openWorkspaceTmux(environmentId, "lab-notes", "attach");
   const reopened = read();
-  expect(reopened.active).not.toBe(id);
+  expect(reopened.active).not.toBe(labId);
   expect(reopened.tabs).toMatchObject([
     { id: reopened.active, tmux: "lab-notes", attachOnly: true },
+    { tmux: "metrics" },
   ]);
 });
 

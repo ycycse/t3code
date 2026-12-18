@@ -35,8 +35,48 @@ const Workspace = Schema.Struct({
   ),
   active: Schema.NullOr(Schema.String),
 });
-const empty: typeof Workspace.Type = { tabs: [], active: null };
+const Group = Schema.Struct({ id: Schema.String, name: Schema.String, ...Workspace.fields });
+const WorkspaceStore = Schema.Union([
+  Schema.Struct({ selected: Schema.String, groups: Schema.Array(Group) }),
+  Workspace,
+]);
+export type TerminalGroup = typeof Group.Type;
+type Store = { selected: string; groups: readonly TerminalGroup[] };
+const blank: TerminalGroup = { id: "", name: "", tabs: [], active: null };
+const empty: Store = { selected: "", groups: [] };
+
+// Keep the existing PTY ids on upgrade. Only persist the new shape on a user action.
+function migrate(data: typeof WorkspaceStore.Type): Store {
+  if ("groups" in data) return data;
+  return data.tabs.length ? { selected: "", groups: [{ ...blank, ...data }] } : empty;
+}
+
+function updateGroup(state: Store, id: string, edit: (g: TerminalGroup) => TerminalGroup): Store {
+  const groups = state.groups.length ? state.groups : [blank];
+  return { ...state, groups: groups.map((g) => (g.id === id ? edit(g) : g)) };
+}
+
 export type WorkspaceTab = (typeof Workspace.Type.tabs)[number];
+
+// An external rename or switch-client changes a tab's target without changing its PTY id.
+function withLiveNames(state: Store, sessions: readonly TmuxSession[]): Store {
+  const names = new Map(
+    sessions.flatMap((s) => (s.workspaceTerminalIds ?? []).map((id) => [id, s.name] as const)),
+  );
+  if (!names.size) return state;
+  return {
+    ...state,
+    groups: state.groups.map((g) => ({
+      ...g,
+      tabs: g.tabs.map((t) => {
+        const name = names.get(t.id);
+        return t.tmux && name && name !== t.tmux
+          ? { ...t, tmux: name, label: "tmux · " + name, attachOnly: true }
+          : t;
+      }),
+    })),
+  };
+}
 
 export function workspaceKey(environmentId: EnvironmentId) {
   return "terminal.workspace." + environmentId;
@@ -49,23 +89,66 @@ export function openWorkspaceTmux(
   environmentId: EnvironmentId,
   name: string,
   mode: "attach" | "create-or-attach",
+  sessions: readonly TmuxSession[] = [],
 ) {
   const key = workspaceKey(environmentId);
-  const state = readLocalStorageValue(key, empty, Workspace);
-  const found = state.tabs.find((tab) => tab.tmux === name);
+  const state = withLiveNames(migrate(readLocalStorageValue(key, empty, WorkspaceStore)), sessions);
+  // A sidebar search or reattach always returns to the owning workspace.
+  const owner = state.groups.find((g) => g.tabs.some((t) => t.tmux === name));
+  const selected = owner?.id ?? state.selected;
+  const found = owner?.tabs.find((t) => t.tmux === name);
   const id = found && !closingWorkspaceTabs.has(found.id) ? found.id : randomUUID();
   const tab = { id, tmux: name, attachOnly: mode === "attach", label: "tmux · " + name };
-  const tabs = found
-    ? state.tabs.map((item) => (item === found ? tab : item))
-    : [...state.tabs, tab];
-  writeLocalStorageValue(key, { tabs, active: id }, empty, Workspace);
+  const next = updateGroup({ ...state, selected }, selected, (g) => ({
+    ...g,
+    tabs: found ? g.tabs.map((item) => (item === found ? tab : item)) : [...g.tabs, tab],
+    active: id,
+  }));
+  writeLocalStorageValue(key, next, empty, WorkspaceStore);
   focusTerminal(scopeThreadRef(environmentId, workspaceId), id);
   return id;
 }
 
-export function useTerminalWorkspace(environmentId: EnvironmentId) {
+export function useTerminalWorkspace(
+  environmentId: EnvironmentId,
+  sessions: readonly TmuxSession[],
+) {
   const gt = useGT();
-  const [{ tabs, active }, save] = useLocalStorage(workspaceKey(environmentId), empty, Workspace);
+  const [data, write] = useLocalStorage(workspaceKey(environmentId), empty, WorkspaceStore);
+  const state = withLiveNames(migrate(data), sessions);
+  const groups = state.groups;
+  const group = groups.find((g) => g.id === state.selected) ?? blank;
+  const { tabs, active } = group;
+  const save = (edit: (g: TerminalGroup) => TerminalGroup) =>
+    write((value) => updateGroup(migrate(value), group.id, edit));
+
+  function switchGroup(id: string) {
+    write((value) => {
+      const next = migrate(value);
+      return next.groups.some((g) => g.id === id) ? { ...next, selected: id } : next;
+    });
+  }
+
+  function nameGroup(name: string, target?: TerminalGroup) {
+    const id = target?.id ?? randomUUID();
+    write((value) => {
+      const next = migrate(value);
+      if (target) return updateGroup(next, id, (g) => ({ ...g, name }));
+      return { selected: id, groups: [...next.groups, { ...blank, id, name }] };
+    });
+  }
+
+  function removeEmptyGroup(id: string) {
+    write((value) => {
+      const next = migrate(value);
+      const remaining = next.groups.filter((g) => g.id !== id || g.tabs.length > 0);
+      return {
+        groups: remaining,
+        selected: next.selected === id ? (remaining[0]?.id ?? "") : next.selected,
+      };
+    });
+  }
+
   const current = tabs.find((tab) => tab.id === active) ?? tabs.at(-1);
 
   const refreshTmux = useAtomRefresh(terminalEnvironment.listTmux({ environmentId, input: {} }));
@@ -119,7 +202,7 @@ export function useTerminalWorkspace(environmentId: EnvironmentId) {
   }
 
   function open(tmux: string | null) {
-    if (tmux) return openWorkspaceTmux(environmentId, tmux, "create-or-attach");
+    if (tmux) return openWorkspaceTmux(environmentId, tmux, "create-or-attach", sessions);
     save((state) => {
       const labels = new Set(state.tabs.map((tab) => tab.label));
       let index = 1;
@@ -129,7 +212,7 @@ export function useTerminalWorkspace(environmentId: EnvironmentId) {
         tmux: null,
         label: gt`Shell ${{ index }}`,
       };
-      return { tabs: [...state.tabs, tab], active: tab.id };
+      return { ...state, tabs: [...state.tabs, tab], active: tab.id };
     });
   }
 
@@ -137,6 +220,7 @@ export function useTerminalWorkspace(environmentId: EnvironmentId) {
     save((state) => {
       const remaining = state.tabs.filter((tab) => tab.id !== id);
       return {
+        ...state,
         tabs: remaining,
         active: state.active === id ? (remaining.at(-1)?.id ?? null) : state.active,
       };
@@ -146,5 +230,19 @@ export function useTerminalWorkspace(environmentId: EnvironmentId) {
   function select(id: string) {
     save((state) => ({ ...state, active: id }));
   }
-  return { tabs, current, open, select, closeTab, endTmux, refreshTmux };
+  return {
+    sessions,
+    groups,
+    group,
+    switchGroup,
+    nameGroup,
+    removeEmptyGroup,
+    tabs,
+    current,
+    open,
+    select,
+    closeTab,
+    endTmux,
+    refreshTmux,
+  };
 }

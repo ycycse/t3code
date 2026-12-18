@@ -227,7 +227,39 @@ export const WagentBtwContext = Schema.Struct({
   claudeSideQuestions: Schema.optional(Schema.Array(Schema.Struct(question))),
 });
 export type WagentBtwContext = typeof WagentBtwContext.Type;
+const explorerPath = field.check(Schema.isPattern(/^\/[^\0]*$/u));
+const explorerTarget = { ...target, path: explorerPath };
+const version = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
+const byteOffset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const WagentDirectory = Schema.Struct({
+  entries: Schema.Array(
+    Schema.Struct({
+      name: field.check(Schema.isPattern(/^(?!\.{1,2}$)[^/\0]+$/u)),
+      kind: Schema.Literals(["file", "directory", "symlink", "other"]),
+    }),
+  ).check(Schema.isMaxLength(256)),
+  nextCursor: Schema.NullOr(field),
+  previousCursor: Schema.NullOr(field),
+});
+export const WagentFile = Schema.Struct({ size: byteOffset, version });
 export const WagentRequest = Schema.Union([
+  Schema.Struct({
+    op: Schema.Literal("listFiles"),
+    ...explorerTarget,
+    cursor: Schema.optional(field),
+    includeHidden: Schema.Boolean,
+  }),
+  Schema.Struct({ op: Schema.Literal("fileInfo"), ...explorerTarget }),
+  Schema.Struct({
+    op: Schema.Literal("fileRange"),
+    ...explorerTarget,
+    version,
+    offset: byteOffset,
+    length: Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(1024 * 1024),
+    ),
+  }),
   WagentBtwRequest,
   Schema.Struct({
     op: Schema.Literal("login"),
@@ -656,6 +688,13 @@ export const WagentErrorCode = Schema.Literals([
 ]);
 
 export const WagentResponse = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("filesUnsupported") }),
+  Schema.Struct({ type: Schema.Literal("directory"), page: WagentDirectory }),
+  Schema.Struct({ type: Schema.Literal("fileInfo"), file: WagentFile }),
+  Schema.Struct({
+    type: Schema.Literal("fileRange"),
+    base64: Schema.String.check(Schema.isMaxLength(1398104)),
+  }),
   Schema.Struct({ type: Schema.Literal("btwContext"), context: WagentBtwContext }),
   Schema.Struct({ type: Schema.Literal("btwSide"), side: WagentBtwSide }),
   Schema.Struct({ type: Schema.Literal("btwAnswer"), answer: WagentBtwAnswer }),

@@ -311,6 +311,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
 import { IssueGlyph } from "~/components/issue/issuePresentation";
+import { useWagent, openWagentFiles } from "./wagent/store";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -569,6 +570,9 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const remoteFiles = useWagent(
+    (s) => pathname === "/wagent" && Boolean(s.connection && s.selected),
+  );
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -1861,7 +1865,7 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(...currentThreadActionItems);
 
-  if (previewPanelThreadRef && activeCopyProject) {
+  if (remoteFiles || (previewPanelThreadRef && activeCopyProject)) {
     actionItems.push({
       kind: "action",
       value: "action:open-file-reader",
@@ -1870,7 +1874,9 @@ function OpenCommandPaletteDialog(props: {
       icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "files.open",
       run: async () => {
-        useRightPanelStore.getState().open(previewPanelThreadRef, "files");
+        if (remoteFiles) openWagentFiles();
+        else if (previewPanelThreadRef)
+          useRightPanelStore.getState().open(previewPanelThreadRef, "files");
       },
     });
   }

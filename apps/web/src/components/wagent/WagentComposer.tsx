@@ -218,7 +218,7 @@ export function WagentComposer({
                   onPaste={ignore}
                 />
               </div>
-              <div className="flex min-w-0 items-center justify-between gap-2 px-2.5 pb-2.5">
+              <div className="@container/composer flex min-w-0 items-center justify-between gap-2 px-2.5 pb-2.5">
                 <div className="flex min-w-0 items-center gap-2 px-1.5 text-xs text-muted-foreground">
                   <Button
                     type="button"
@@ -226,7 +226,7 @@ export function WagentComposer({
                     variant="ghost-muted"
                     aria-label={gt`Model and reasoning`}
                     disabled={busy || Boolean(draft?.status || problem)}
-                    className="min-w-0"
+                    className="min-w-0 shrink"
                     onClick={() => setSettings({ detail, permissions: false })}
                   >
                     <ProviderInstanceIcon
@@ -255,7 +255,7 @@ export function WagentComposer({
                       onClick={() => setSettings({ detail, permissions: true })}
                     >
                       <ShieldCheck className="size-4" />
-                      <span className="hidden max-w-32 truncate md:inline">
+                      <span className="hidden max-w-32 truncate @md/composer:inline">
                         {permission ? permissionLabel(permission) : gt`Permissions`}
                       </span>
                     </Button>

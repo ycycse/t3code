@@ -23617,5 +23617,22 @@
   "0f5b427987aa98b9": "Borrador",
   "e4dcbd093869fce0": "Revisar cambios",
   "aed763efb0a6d555": "Nuevo hilo",
-  "b17d0e6141103380": "Elige un borrador. Aún no se enviará nada."
+  "b17d0e6141103380": "Elige un borrador. Aún no se enviará nada.",
+  "a42b4f7f552c4c1c": "Renombrar espacio de trabajo",
+  "9cdc47e548dd330a": "Nuevo espacio de trabajo",
+  "24d18b9255dd3a99": "Nombre del espacio de trabajo",
+  "df4cdc6dcfb6c340": "Eliminar espacio vacío",
+  "57db6a7df9832770": "Ese nombre ya está en uso.",
+  "e94064fa1e9124c1": "Sesiones disponibles",
+  "180a160f89d51b43": "Código fuente",
+  "682c866c0d096a20": "Lector de archivos",
+  "d8d3790d7daaad0c": "Mostrar archivos ocultos",
+  "12bc645bd8cae274": "Actualizar directorio",
+  "f67b20882b56c8b9": "Este Companion no admite el lector de archivos.",
+  "1f128efd34371128": "No se puede abrir este directorio.",
+  "078f2b8cc66de67c": "No se pudo cargar la vista previa.",
+  "a75fa3d1c6b0e692": "Solo se pueden previsualizar archivos de texto UTF-8.",
+  "afcd66a87ec6e0d7": "Directorio vacío",
+  "e418702ee1bb74b8": "Abrir lector de archivos",
+  "152dce2828042b41": "No se puede abrir este directorio."
 }

@@ -18,17 +18,35 @@ function cut(bytes: Uint8Array, index: number) {
   return index;
 }
 
-export async function readTextPage(src: string, size: number, page: number, signal: AbortSignal) {
+export function textPageRange(size: number, page: number) {
   const start = page * PAGE_BYTES;
   const from = Math.max(0, start - LOOK_BEHIND);
   const end = Math.min(start + PAGE_BYTES, size);
   const through = Math.min(end, size - 1);
+  return { start, from, end, length: through - from + 1 };
+}
+
+export function decodeTextPage(bytes: Uint8Array, size: number, page: number) {
+  const { start, from, end, length: expected } = textPageRange(size, page);
+  if (bytes.length !== expected) throw new Error("Incomplete range");
+  const left = start === 0 ? 0 : cut(bytes, start - from);
+  const right = end === size ? expected : cut(bytes, end - from);
+  return {
+    text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: start !== 0 }).decode(
+      bytes.subarray(left, right),
+    ),
+    partial: (left > 0 && bytes[left - 1] !== 10) || (end !== size && bytes[right - 1] !== 10),
+  };
+}
+
+export async function readTextPage(src: string, size: number, page: number, signal: AbortSignal) {
+  const { from, length: expected } = textPageRange(size, page);
+  const through = from + expected - 1;
   const response = await fetch(src, {
     headers: { Range: `bytes=${from}-${through}` },
     cache: "no-store",
     signal,
   });
-  const expected = through - from + 1;
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Empty range response");
   const bytes = new Uint8Array(expected);
@@ -52,14 +70,7 @@ export async function readTextPage(src: string, size: number, page: number, sign
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  const left = start === 0 ? 0 : cut(bytes, start - from);
-  const right = end === size ? expected : cut(bytes, end - from);
-  return {
-    text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: start !== 0 }).decode(
-      bytes.subarray(left, right),
-    ),
-    partial: (left > 0 && bytes[left - 1] !== 10) || (end !== size && bytes[right - 1] !== 10),
-  };
+  return decodeTextPage(bytes, size, page);
 }
 
 // Re-spacing source tokens retains 64-bit IDs, duplicate keys and escape sequences.

@@ -23317,5 +23317,22 @@
   "0f5b427987aa98b9": "Draft",
   "e4dcbd093869fce0": "Review updates",
   "aed763efb0a6d555": "New thread",
-  "b17d0e6141103380": "Choose a draft. Nothing is sent yet."
+  "b17d0e6141103380": "Choose a draft. Nothing is sent yet.",
+  "a42b4f7f552c4c1c": "Rename workspace",
+  "9cdc47e548dd330a": "New workspace",
+  "24d18b9255dd3a99": "Workspace name",
+  "df4cdc6dcfb6c340": "Remove empty workspace",
+  "57db6a7df9832770": "This name is already in use.",
+  "e94064fa1e9124c1": "Available sessions",
+  "180a160f89d51b43": "Source",
+  "682c866c0d096a20": "File reader",
+  "d8d3790d7daaad0c": "Show hidden files",
+  "12bc645bd8cae274": "Refresh directory",
+  "f67b20882b56c8b9": "This Companion does not support the file reader.",
+  "1f128efd34371128": "Unable to open this directory.",
+  "078f2b8cc66de67c": "Unable to load file preview.",
+  "a75fa3d1c6b0e692": "Only UTF-8 text files can be previewed.",
+  "afcd66a87ec6e0d7": "Empty directory",
+  "e418702ee1bb74b8": "Open file reader",
+  "152dce2828042b41": "Unable to open this directory."
 }

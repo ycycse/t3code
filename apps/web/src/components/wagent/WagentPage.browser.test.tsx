@@ -8,6 +8,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render, act, stubGlobal } from "../../../test/render";
 import { Sidebar as SidebarFrame, SidebarProvider } from "../ui/sidebar";
 import { WagentToggle } from "./WagentToggle";
+import { WagentFiles } from "./WagentFiles";
+import { PAGE_BYTES, decodeTextPage, textPageRange } from "../files/readerText";
 import { WagentPage } from "./WagentPage";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import {
@@ -1688,4 +1690,82 @@ it("keeps a newer slash command when checking a previous question from the toolb
     { op: "btwStart", text: "From toolbar" },
     { op: "btwRead" },
   ]);
+});
+
+it("opens only the selected Companion’s remote Markdown via details and the reader shortcut", async () => {
+  const session = { id: "files", title: "Remote", archived: false };
+  const catalog = { projects: [{ id: "p", name: "Example", path: "/repo", sessions: [session] }] };
+  const reads: WagentRequest[] = [];
+  const body = "# Remote report";
+  using _bridge = desktop(async (input) => {
+    if (input.op === "catalog") return { type: "catalog", catalog };
+    if (input.op === "detail")
+      return { type: "detail", detail: { ...session, revision: "rev", turns: [] } };
+    if (input.op === "listFiles") {
+      reads.push(input);
+      return {
+        type: "directory",
+        page: {
+          entries: [{ name: "Report.md", kind: "file" }],
+          previousCursor: null,
+          nextCursor: null,
+        },
+      };
+    }
+    if (input.op === "fileInfo") {
+      reads.push(input);
+      return { type: "fileInfo", file: { size: body.length, version: "a".repeat(64) } };
+    }
+    if (input.op === "fileRange") {
+      reads.push(input);
+      return { type: "fileRange", base64: btoa(body) };
+    }
+    return { type: "closed" };
+  });
+  useWagent.setState({
+    connection: "conn",
+    selected: session.id,
+    catalog: projectCatalog("conn", catalog),
+  });
+  await using screen = await renderPage();
+  await userEvent.click(screen.getByRole("button", { name: "Toggle thread details panel" }));
+  expect(reads).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Open file reader" }));
+  const reader = screen.getByRole("complementary", { name: "File reader" });
+  await userEvent.click(reader.getByRole("button", { name: "Report.md" }));
+  await expect.element(reader.getByRole("heading", { name: "Remote report" })).toBeVisible();
+  expect(reads).toMatchObject([
+    { op: "listFiles", path: "/repo", connection: "conn", sessionId: "files" },
+    { op: "fileInfo", path: "/repo/Report.md" },
+    { op: "fileRange", path: "/repo/Report.md", offset: 0, length: body.length },
+  ]);
+  await userEvent.click(reader.getByRole("button", { name: "Close", exact: true }));
+  await expect.element(reader).not.toBeInTheDocument();
+  const modifier = navigator.platform.includes("Mac") ? "Meta" : "Control";
+  await userEvent.keyboard(`{${modifier}>}o{/${modifier}}`);
+  await expect.element(reader.getByRole("button", { name: "Report.md" })).toBeVisible();
+});
+
+it("keeps UTF-8 characters intact across overlapping reader pages", () => {
+  const input = "a".repeat(PAGE_BYTES - 1) + "🌱";
+  const bytes = new TextEncoder().encode(input);
+  const pages = [0, 1].map((page) => {
+    const { from, length } = textPageRange(bytes.length, page);
+    return decodeTextPage(bytes.slice(from, from + length), bytes.length, page).text;
+  });
+  expect(pages[1]).toBe("🌱");
+  expect(pages.join("")).toBe(input);
+});
+
+it("does not browse the remote filesystem root when the project path is missing", async () => {
+  const reads: WagentRequest[] = [];
+  using _bridge = desktop(async (input) => {
+    reads.push(input);
+    return { type: "closed" };
+  });
+  await using screen = await render(
+    <WagentFiles connection="conn" sessionId="files" root="" close={() => {}} />,
+  );
+  await expect.element(screen.getByText("Unable to open this directory.")).toBeVisible();
+  expect(reads).toEqual([]);
 });

@@ -23458,5 +23458,22 @@
   "0f5b427987aa98b9": "Utkast",
   "e4dcbd093869fce0": "Granska ändringar",
   "aed763efb0a6d555": "Ny tråd",
-  "b17d0e6141103380": "Välj ett utkast. Inget skickas än."
+  "b17d0e6141103380": "Välj ett utkast. Inget skickas än.",
+  "a42b4f7f552c4c1c": "Byt namn på arbetsyta",
+  "9cdc47e548dd330a": "Ny arbetsyta",
+  "24d18b9255dd3a99": "Arbetsytans namn",
+  "df4cdc6dcfb6c340": "Ta bort tom arbetsyta",
+  "57db6a7df9832770": "Namnet används redan.",
+  "e94064fa1e9124c1": "Tillgängliga sessioner",
+  "180a160f89d51b43": "Källkod",
+  "682c866c0d096a20": "Filvisare",
+  "d8d3790d7daaad0c": "Visa dolda filer",
+  "12bc645bd8cae274": "Uppdatera katalog",
+  "f67b20882b56c8b9": "Denna Companion stöder inte filvisaren.",
+  "1f128efd34371128": "Kan inte öppna katalogen.",
+  "078f2b8cc66de67c": "Kunde inte visa förhandsgranskningen.",
+  "a75fa3d1c6b0e692": "Endast textfiler i UTF-8 kan förhandsgranskas.",
+  "afcd66a87ec6e0d7": "Tom katalog",
+  "e418702ee1bb74b8": "Öppna filvisare",
+  "152dce2828042b41": "Kan inte öppna katalogen."
 }

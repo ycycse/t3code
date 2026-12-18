@@ -21,6 +21,27 @@ import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 
+export function ThreadDetailsSurface({
+  children,
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <div
+      {...props}
+      data-thread-details-card
+      className={cn(
+        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
+        className,
+      )}
+    >
+      <ScrollArea scrollFade className="min-h-0">
+        {children}
+      </ScrollArea>
+    </div>
+  );
+}
+
 export function ThreadDetailsCard({
   threadRef,
   anchor,
@@ -120,20 +141,17 @@ export function ThreadDetailsCard({
     threadId,
   ]);
   const card = (
-    <div
-      className={cn(
-        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
-        mode === "popover" &&
-          "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
-      )}
+    <ThreadDetailsSurface
+      className={
+        mode === "popover"
+          ? "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]"
+          : undefined
+      }
       style={placement ? { maxHeight: height } : undefined}
       onContextMenu={onContextMenu}
-      data-thread-details-card
     >
-      <ScrollArea scrollFade className="min-h-0">
-        <div ref={setContentElement}>{children(density)}</div>
-      </ScrollArea>
-    </div>
+      <div ref={setContentElement}>{children(density)}</div>
+    </ThreadDetailsSurface>
   );
   return (
     <Popover

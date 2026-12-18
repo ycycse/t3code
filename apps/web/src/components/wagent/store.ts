@@ -35,6 +35,7 @@ type Draft = {
 };
 type State = {
   detailsOpen: boolean;
+  filesFor: string | null;
   connection: string | null;
   origin: string;
   catalog: WagentThreads | null;
@@ -50,6 +51,7 @@ type State = {
 
 const empty: State = {
   detailsOpen: false,
+  filesFor: null,
   connection: null,
   origin: "",
   catalog: null,
@@ -94,7 +96,12 @@ export async function loginWagent(input: Extract<WagentRequest, { op: "login" }>
 }
 
 export function toggleWagentDetails() {
-  useWagent.setState((state) => ({ detailsOpen: !state.detailsOpen }));
+  useWagent.setState((state) => ({ detailsOpen: !state.detailsOpen, filesFor: null }));
+}
+
+export function openWagentFiles() {
+  const { selected, side } = useWagent.getState();
+  if (selected) useWagent.setState({ filesFor: side?.viewId ?? selected, detailsOpen: false });
 }
 
 export async function connectWagent(

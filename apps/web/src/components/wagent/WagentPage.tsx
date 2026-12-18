@@ -12,6 +12,7 @@ import {
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
+  BookOpenIcon,
   MessageSquareDashed,
   TriangleAlert,
   LogOut,
@@ -44,12 +45,14 @@ import { projectTurns, type WagentRow } from "./adapter";
 import { WagentIcon } from "./WagentIcon";
 import { ProblemNotice } from "./ProblemNotice";
 import { WagentDetailsButton, WagentThreadDetails } from "./WagentThreadDetails";
+import { WagentFiles } from "./WagentFiles";
 import { WagentProcess } from "./WagentProcess";
 import { TemporaryChatDialog, TemporaryChatHeader } from "./WagentTemporaryChat";
 import { WagentComposer } from "./WagentComposer";
 import {
   call,
   matchesSelection,
+  openWagentFiles,
   type TemporaryChat,
   organizeWagent,
   loginWagent,
@@ -264,6 +267,7 @@ function Conversation({
   const id = side?.viewId ?? row.thread.id;
   const [dialog, setDialog] = useState<{ target: WagentBtwTarget; command?: string } | null>(null);
   const detailsOpen = useWagent((s) => s.detailsOpen);
+  const filesOpen = useWagent((s) => s.filesFor === id);
   const [detail, setDetail] = useState<WagentDetail | null>(null);
   const [error, setError] = useState<Problem | null>(null);
   const [version, setVersion] = useState(0);
@@ -359,6 +363,15 @@ function Conversation({
             <div className="m-auto">{error ? <ProblemNotice code={error} /> : <Spinner />}</div>
           )}
         </div>
+        {filesOpen && (
+          <WagentFiles
+            key={row.project.workspaceRoot}
+            connection={connection}
+            sessionId={id}
+            root={row.project.workspaceRoot}
+            close={() => useWagent.setState({ filesFor: null })}
+          />
+        )}
         {detailsOpen && detail && (
           <WagentThreadDetails row={row} detail={detail} stale={error !== null} />
         )}
@@ -440,6 +453,12 @@ function Header({
             <MenuPopup align="end">
               <MenuGroup>
                 <MenuGroupLabel>{origin}</MenuGroupLabel>
+                {row && (
+                  <MenuItem onClick={openWagentFiles}>
+                    <BookOpenIcon />
+                    <T>Open file reader</T>
+                  </MenuItem>
+                )}
                 <MenuItem onClick={onNew}>
                   <Plus />
                   <T>New WAgent session</T>

@@ -23724,5 +23724,22 @@
   "0f5b427987aa98b9": "Brouillon",
   "e4dcbd093869fce0": "Voir les changements",
   "aed763efb0a6d555": "Nouveau fil",
-  "b17d0e6141103380": "Choisissez un brouillon. Rien ne sera envoyé pour le moment."
+  "b17d0e6141103380": "Choisissez un brouillon. Rien ne sera envoyé pour le moment.",
+  "a42b4f7f552c4c1c": "Renommer l’espace de travail",
+  "9cdc47e548dd330a": "Nouvel espace de travail",
+  "24d18b9255dd3a99": "Nom de l’espace de travail",
+  "df4cdc6dcfb6c340": "Supprimer l’espace vide",
+  "57db6a7df9832770": "Ce nom est déjà utilisé.",
+  "e94064fa1e9124c1": "Sessions disponibles",
+  "180a160f89d51b43": "Source",
+  "682c866c0d096a20": "Lecteur de fichiers",
+  "d8d3790d7daaad0c": "Afficher les fichiers cachés",
+  "12bc645bd8cae274": "Actualiser le dossier",
+  "f67b20882b56c8b9": "Ce Companion ne prend pas en charge le lecteur de fichiers.",
+  "1f128efd34371128": "Impossible d’ouvrir ce dossier.",
+  "078f2b8cc66de67c": "Impossible de charger l’aperçu du fichier.",
+  "a75fa3d1c6b0e692": "Seuls les textes UTF-8 peuvent être prévisualisés.",
+  "afcd66a87ec6e0d7": "Dossier vide",
+  "e418702ee1bb74b8": "Ouvrir le lecteur de fichiers",
+  "152dce2828042b41": "Impossible d’ouvrir ce dossier."
 }

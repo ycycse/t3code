@@ -15,6 +15,7 @@ import { ProjectLabel } from "../ProjectLabel";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { WorkspaceAction } from "./TerminalWorkspaceControls";
 import { useTerminalWorkspace } from "./useTerminalWorkspace";
 
 type TmuxRow = TmuxSession & {
@@ -162,37 +163,84 @@ export function TmuxSidebar({
   environmentId,
   sessions,
   onOpen,
+  onWorkspace,
 }: {
   environmentId: EnvironmentId;
   sessions: readonly TmuxRow[];
   onOpen: (name: string) => void;
+  onWorkspace: () => void;
 }) {
-  const { current, endTmux } = useTerminalWorkspace(environmentId);
+  const gt = useGT();
+  const allowed = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const workspace = useTerminalWorkspace(environmentId, sessions);
   const onTerminal = useLocation({ select: (location) => location.pathname === "/terminal" });
   const [expanded, setExpanded] = useLocalStorage("sidebar.tmux.expanded", true, Schema.Boolean);
+  if (!allowed) return null;
+  const assigned = new Set(workspace.groups.flatMap((g) => g.tabs.map((tab) => tab.tmux)));
+  const available = sessions.filter((s) => !assigned.has(s.name));
   return (
     <section aria-label="tmux" data-thread-selection-safe className="mb-1">
-      <CollapsibleSectionHeader
-        expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        accessory={<span className="text-2xs tabular-nums">{sessions.length}</span>}
-      >
-        tmux
-      </CollapsibleSectionHeader>
+      <div className="flex items-center pr-1">
+        <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          tmux
+        </CollapsibleSectionHeader>
+        <WorkspaceAction
+          workspace={workspace}
+          onOpen={() => {
+            setExpanded(true);
+            onWorkspace();
+          }}
+        />
+      </div>
       {expanded && (
         <ul className="flex flex-col gap-px">
-          {sessions.map((session) => (
+          {workspace.groups.map((g) => {
+            const active = onTerminal && g.id === workspace.group.id;
+            const name = g.name || gt`Terminal workspace`;
+            const labels = g.tabs.map((tab) => tab.tmux ?? tab.label).join(" · ");
+            return (
+              <li key={g.id} className="group/workspace relative">
+                <button
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    workspace.switchGroup(g.id);
+                    onWorkspace();
+                  }}
+                  className={cn(
+                    "flex w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    active
+                      ? "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70"
+                      : "hover:bg-sidebar-row-hover",
+                  )}
+                >
+                  <SquareTerminalIcon className="size-4 shrink-0 text-icon-muted" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{name}</span>
+                    <span className="mt-0.5 block truncate text-xs text-sidebar-muted-foreground">
+                      {labels || gt`New terminal`}
+                    </span>
+                  </span>
+                  <span className="text-xs text-sidebar-muted-foreground tabular-nums group-hover/workspace:invisible group-focus-within/workspace:invisible pointer-coarse:invisible">
+                    {g.tabs.length}
+                  </span>
+                </button>
+                <div className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover/workspace:opacity-100 group-focus-within/workspace:opacity-100 pointer-coarse:opacity-100">
+                  <WorkspaceAction workspace={workspace} target={g} />
+                </div>
+              </li>
+            );
+          })}
+          {workspace.groups.length > 0 && available.length > 0 && (
+            <li className="px-2.5 pt-2 pb-1 text-xs text-sidebar-muted-foreground">{gt`Available sessions`}</li>
+          )}
+          {available.map((session) => (
             <TmuxCard
               key={session.identity ?? session.name}
-              onEnd={endTmux}
+              onEnd={workspace.endTmux}
               session={session}
               onOpen={onOpen}
-              active={
-                onTerminal &&
-                !!current &&
-                (session.workspaceTerminalIds?.includes(current.id) ??
-                  current.tmux === session.name)
-              }
+              active={false}
             />
           ))}
         </ul>

@@ -43,7 +43,7 @@ function sameIdsAsBefore(ids: string[]) {
 /** Renders the card's blocks in the saved order; each one drags by the grip in its left gutter. */
 export function ThreadDetailsBlocks(props: {
   readonly order: ReadonlyArray<ThreadDetailsBlockId>;
-  readonly blocks: Readonly<Record<ThreadDetailsBlockId, ReactNode>>;
+  readonly blocks: Readonly<Partial<Record<ThreadDetailsBlockId, ReactNode>>>;
   readonly density: "full" | "compact" | "essential";
 }) {
   const gt = useGT();
@@ -57,7 +57,7 @@ export function ThreadDetailsBlocks(props: {
   const [hiddenWhileDragging, setHiddenWhileDragging] = useState<ReadonlySet<string>>(new Set());
   const [dragged, setDragged] = useState<Block | null>(null);
   const shown = props.order
-    .filter((id) => props.blocks[id] !== null)
+    .filter((id) => props.blocks[id] != null)
     .map((id) => THREAD_DETAILS_BLOCKS.find((block) => block.id === id)!);
   // Neighbors of one group share a section, as the card laid them out before blocks could move.
   const runs: Block[][] = [];

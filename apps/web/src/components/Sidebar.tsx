@@ -282,7 +282,13 @@ import { openWorkspaceTmux } from "./terminal/useTerminalWorkspace";
 import { WagentSessionDialog } from "./wagent/WagentSessionDialog";
 import { wagentFolder, WagentConnectionButton, useOpenWagent } from "./wagent/WagentSidebar";
 import { WagentSourceIcon } from "./wagent/WagentIcon";
-import { organizeWagent, readWagentThread, toggleWagentDetails, useWagent } from "./wagent/store";
+import {
+  organizeWagent,
+  readWagentThread,
+  toggleWagentDetails,
+  openWagentFiles,
+  useWagent,
+} from "./wagent/store";
 import { organizedThread } from "./wagent/organization";
 import {
   isWagentEnvironment,
@@ -1724,12 +1730,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setScrollActiveSearchResult(true);
     setSearchHighlightKey(null);
   };
-  const openTmux = (name: string) => {
+  const openTmux = (name?: string) => {
     if (!primaryEnvironmentId) return;
     clearSelection();
     if (isSearchingThreads) clearThreadSearch();
     if (isMobile) setOpenMobile(false);
-    openWorkspaceTmux(primaryEnvironmentId, name, "attach");
+    if (name) openWorkspaceTmux(primaryEnvironmentId, name, "attach", tmuxSessions);
     void router.navigate({ to: "/terminal" });
   };
   const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
@@ -3583,12 +3589,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               (remoteRoute != null &&
                 (candidate === "thread.pin" ||
                   candidate === "thread.settle" ||
+                  candidate === "files.open" ||
                   candidate === "threadPanel.toggle")),
         readContext: () => threadShortcutContext(routeThreadRef),
       });
       if (
         command === "thread.pin" ||
         command === "thread.settle" ||
+        command === "files.open" ||
         command === "threadPanel.toggle"
       ) {
         if (
@@ -3598,7 +3606,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         event.preventDefault();
         event.stopPropagation();
-        if (command === "threadPanel.toggle") toggleWagentDetails();
+        if (command === "files.open") openWagentFiles();
+        else if (command === "threadPanel.toggle") toggleWagentDetails();
         else handleWagentShortcut(command);
         return;
       }
@@ -3795,10 +3804,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {!isSearchingThreads && primaryEnvironmentId && tmuxSessions.length > 0 && (
+          {!isSearchingThreads && primaryEnvironmentId && scopedProjectGroups.length === 0 && (
             <TmuxSidebar
               environmentId={primaryEnvironmentId}
               sessions={tmuxSessions}
+              onWorkspace={() => openTmux()}
               onOpen={openTmux}
             />
           )}

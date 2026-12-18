@@ -1,5 +1,7 @@
 import {
   WagentCatalog,
+  WagentDirectory,
+  WagentFile,
   WagentBtwContext,
   WagentBtwAnswer,
   WagentBtwSide,
@@ -27,6 +29,11 @@ import * as NodeUtil from "node:util";
 import * as Schema from "effect/Schema";
 import { settingsOutcome, validSettings } from "./runtime.ts";
 
+const decodeCapabilities = Schema.decodeUnknownSync(
+  Schema.Struct({ capabilities: Schema.Array(Schema.String) }),
+);
+const decodeDirectory = Schema.decodeUnknownSync(WagentDirectory);
+const decodeFileInfo = Schema.decodeUnknownSync(WagentFile);
 const decodeBtwSide = Schema.decodeUnknownSync(WagentBtwSide);
 const decodeBtwAnswer = Schema.decodeUnknownSync(WagentBtwAnswer);
 const decodeBtwContext = Schema.decodeUnknownSync(WagentBtwContext);
@@ -92,6 +99,7 @@ type Connection = {
   scope: string;
   stop: AbortController;
   watch?: AbortController;
+  hasExplorer?: boolean;
   responding: Set<string>;
 };
 class RequestFailed extends Schema.TaggedError<RequestFailed>()("WagentRequestFailed", {
@@ -206,6 +214,49 @@ async function createSession(
     if (isRequestFailure(error) && (error.code === "expired" || input.op === "create")) throw error;
     return { type: "error", code: "createUnknown" };
   }
+}
+
+// Only fetch on an explicit reader action. Keep paths in JSON and credentials in Electron.
+async function explore(
+  client: Connection,
+  input: Extract<WagentRequest, { op: "listFiles" | "fileInfo" | "fileRange" }>,
+): Promise<WagentResponse> {
+  if (!client.hasExplorer) {
+    const response = await request(client, "/api/wagent/capabilities");
+    const value = decodeCapabilities(await response.json());
+    if (!value.capabilities.includes("file-explorer-v1")) return { type: "filesUnsupported" };
+    client.hasExplorer = true;
+  }
+  const base = sessionsPath + "/" + encodeURIComponent(input.sessionId) + "/file-explorer/";
+  const target = { kind: "path", path: input.path };
+  if (input.op === "listFiles") {
+    const response = await request(client, base + "list", {
+      target,
+      includeHidden: input.includeHidden,
+      cursor: input.cursor,
+    });
+    return {
+      type: "directory",
+      page: decodeDirectory(await response.json()),
+    };
+  }
+  if (input.op === "fileInfo") {
+    const response = await request(client, base + "meta", { target });
+    return { type: "fileInfo", file: decodeFileInfo(await response.json()) };
+  }
+  const { offset, length, version } = input;
+  const response = await request(client, base + "range", { target, offset, length, version });
+  if (
+    response.headers.get("content-type")?.split(";")[0] !== "application/octet-stream" ||
+    Number(response.headers.get("content-length")) !== length ||
+    response.headers.has("content-encoding")
+  ) {
+    await response.body?.cancel();
+    throw requestFailed("invalid");
+  }
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength !== length) throw requestFailed("invalid");
+  return { type: "fileRange", base64: Buffer.from(bytes).toString("base64") };
 }
 
 async function catalog(client: Connection): Promise<WagentCatalog> {
@@ -643,6 +694,8 @@ export function createWagentClient(
       }
       const client = active;
       if (!client || client.id !== input.connection) throw requestFailed("expired");
+      if (input.op === "listFiles" || input.op === "fileInfo" || input.op === "fileRange")
+        return await explore(client, input);
       if (input.op === "unwatch") {
         client.watch?.abort();
         return { type: "closed" };

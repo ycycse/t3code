@@ -20,33 +20,90 @@ import { useEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { Select, SelectItem, SelectPopup, SelectTrigger } from "../ui/select";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TerminalQuoteDialog } from "./TerminalQuoteDialog";
+import { WorkspaceAction } from "./TerminalWorkspaceControls";
 import { useTerminalWorkspace, workspaceId, type WorkspaceTab } from "./useTerminalWorkspace";
 
 export function TerminalWorkspace() {
   const environmentId = usePrimaryEnvironmentId();
   const config = useAtomValue(primaryServerConfigAtom);
   const canOpen = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  if (environmentId && config && canOpen)
+    return <ActiveWorkspace key={environmentId} environmentId={environmentId} config={config} />;
+  return (
+    <SidebarInset className="h-dvh min-w-0 overflow-hidden">
+      <WorkspacePageHeader electron={Boolean(window.desktopBridge)}>
+        <T>Terminal workspace</T>
+      </WorkspacePageHeader>
+      <div className="m-auto text-sm text-muted-foreground">
+        <T>Terminal unavailable</T>
+      </div>
+    </SidebarInset>
+  );
+}
+
+function ActiveWorkspace({
+  environmentId,
+  config,
+}: {
+  environmentId: EnvironmentId;
+  config: ServerConfig;
+}) {
+  const gt = useGT();
+  const sessions =
+    useEnvironmentQueryData(terminalEnvironment.listTmux({ environmentId, input: {} })) ?? [];
+  const workspace = useTerminalWorkspace(environmentId, sessions);
   return (
     <SidebarInset className="h-dvh min-w-0 overflow-hidden">
       <WorkspacePageHeader electron={Boolean(window.desktopBridge)}>
         <SquareTerminalIcon className="size-4 text-muted-foreground" />
-        <span className="truncate text-sm font-medium">
-          <T>Terminal workspace</T>
-        </span>
-        <span className="truncate text-xs text-muted-foreground">{config?.hostname}</span>
-      </WorkspacePageHeader>
-      {environmentId && config && canOpen ? (
-        <WorkspaceTabs key={environmentId} environmentId={environmentId} config={config} />
-      ) : (
-        <div className="m-auto text-sm text-muted-foreground">
-          <T>Terminal unavailable</T>
+        {workspace.groups.length > 1 ? (
+          <Select
+            value={workspace.group.id}
+            onValueChange={(id) => {
+              if (id !== null) workspace.switchGroup(id);
+            }}
+          >
+            <SelectTrigger
+              size="compact"
+              variant="ghost"
+              aria-label={gt`Terminal workspace`}
+              className="min-w-0"
+            >
+              <span className="truncate">{workspace.group.name || gt`Terminal workspace`}</span>
+            </SelectTrigger>
+            <SelectPopup>
+              {workspace.groups.map((g) => (
+                <SelectItem key={g.id} value={g.id}>
+                  {g.name || gt`Terminal workspace`}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        ) : (
+          <span className="truncate text-sm font-medium">
+            {workspace.group.name || <T>Terminal workspace</T>}
+          </span>
+        )}
+        <div className="flex shrink-0 items-center">
+          {workspace.groups.length > 0 && (
+            <WorkspaceAction workspace={workspace} target={workspace.group} />
+          )}
+          <WorkspaceAction workspace={workspace} />
         </div>
-      )}
+        <span className="truncate text-xs text-muted-foreground">{config.hostname}</span>
+      </WorkspacePageHeader>
+      <WorkspaceTabs
+        key={workspace.group.id}
+        environmentId={environmentId}
+        config={config}
+        workspace={workspace}
+      />
     </SidebarInset>
   );
 }
@@ -54,9 +111,11 @@ export function TerminalWorkspace() {
 function WorkspaceTabs({
   environmentId,
   config,
+  workspace,
 }: {
   environmentId: EnvironmentId;
   config: ServerConfig;
+  workspace: ReturnType<typeof useTerminalWorkspace>;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -65,15 +124,12 @@ function WorkspaceTabs({
     false,
     Schema.Boolean,
   );
-  const { tabs, current, open, select, closeTab, endTmux, refreshTmux } =
-    useTerminalWorkspace(environmentId);
+  const { tabs, current, open, select, closeTab, endTmux, refreshTmux } = workspace;
   // Restoring a tab after a restart must never recreate a session ended elsewhere.
   const [launchId, setLaunchId] = useState<string>();
   const [adding, setAdding] = useState(false);
   const [selection, setSelection] = useState<TerminalContextSelection | null>(null);
-  const sessions = useEnvironmentQueryData(
-    current?.tmux ? terminalEnvironment.listTmux({ environmentId, input: {} }) : null,
-  );
+  const { sessions } = workspace;
   const session = sessions?.find((s) => current && s.workspaceTerminalIds?.includes(current.id));
   const threadRef = scopeThreadRef(environmentId, workspaceId);
 
@@ -134,7 +190,8 @@ function WorkspaceTabs({
       )}
       {(!current || adding) && (
         <LaunchTerminal
-          tabs={tabs}
+          tabs={workspace.groups.flatMap((g) => g.tabs)}
+          sessions={sessions ?? []}
           cwd={config.cwd}
           open={(name) => {
             setLaunchId(open(name));
@@ -200,11 +257,13 @@ function WorkspaceTabs({
 
 function LaunchTerminal({
   tabs,
+  sessions,
   cwd,
   open,
   cancel,
 }: {
   tabs: readonly WorkspaceTab[];
+  sessions: readonly { name: string }[];
   cwd: string;
   open: (name: string | null) => void;
   cancel: (() => void) | null;
@@ -212,6 +271,7 @@ function LaunchTerminal({
   const gt = useGT();
   const [value, setValue] = useState(() => {
     const names = new Set(tabs.map((tab) => tab.tmux));
+    for (const session of sessions) names.add(session.name);
     let index = 1;
     while (names.has(`t3-${index}`)) index++;
     return `t3-${index}`;

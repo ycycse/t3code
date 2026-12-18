@@ -27,6 +27,13 @@ if (
 )
   throw new Error("Choose a higher build number.");
 const exec = (cmd, args) => NodeChildProcess.execFileSync(cmd, args, { encoding: "utf8" }).trim();
+// The upload step must never guess which commit produced a previously signed image.
+const sourceCommit = () => {
+  if (exec("git", ["-C", root, "status", "--porcelain"]))
+    throw new Error("Commit the desktop changes before signing a release.");
+  return exec("git", ["-C", root, "rev-parse", "HEAD"]);
+};
+const commit = dry ? undefined : sourceCommit();
 const beta = "/Applications/T3 Code (Beta).app/Contents";
 const version = "0.1.16";
 const electron = NodePath.join(root, "apps/desktop/node_modules/electron/dist");
@@ -164,6 +171,11 @@ if (key) {
     Buffer.from(`T3-WAgent-mac-arm64:${build}:${digest}`),
     key,
   ).toString("base64");
+  if (sourceCommit() !== commit) throw new Error("Checkout changed during packaging.");
+  NodeFS.writeFileSync(
+    NodePath.join(mac, filename + ".source.json"),
+    JSON.stringify({ commit, digest }),
+  );
   NodeFS.copyFileSync(temp, NodePath.join(releases, filename));
   NodeFS.renameSync(temp, out);
   NodeFS.writeFileSync(latest + ".new", JSON.stringify({ build, digest, signature }));

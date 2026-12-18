@@ -125,20 +125,20 @@ T3_WAGENT_DATA_DIR="$(mktemp -d)" "$app/Contents/MacOS/T3 WAgent"
 
 ## 发布更新
 
-只有持有当前渠道签名密钥的维护者才能给已有用户发布更新。完整命令和校验步骤见 [发布操作手册](wagent-releases.md)。
+只有持有当前渠道签名密钥的维护者才能给已有用户发布更新。首次发布时，按[授权步骤](wagent-releases.md#one-time-github-setup)创建仅限 `ycycse/t3code` 的 GitHub 细粒度令牌，授予 **Contents → Read and write**，用 `--login` 保存到 macOS 钥匙串。之后直接使用 API 发布，令牌过期或撤销后再配置。
 
-1. 核对目标仓库、分支与提交，完成测试和试装。选一个高于**所有已分发构建**的正整数，包括未公开的本地构建。应用版本号与更新用的构建号相互独立。
+1. 核对目标仓库、分支与提交，完成测试和试装，推送到 `feature/ssh-wagent`。选一个高于**所有已分发构建**的正整数，包括未公开的本地构建。应用版本号与更新用的构建号相互独立。
 2. 在签名机运行 `vp run build:desktop`，再运行 `node scripts/build-wagent-mac.mjs "$build"`。不加 `--stage-only` 时会立即改写本地 `latest.json`，不会自动发布到 GitHub。
-3. 验证 DMG、签名和构建号。把 `wagent-build-<构建号>` 标签指向打包时的确切提交。给同一条正式 Release 附上 `T3-WAgent-<构建号>-arm64.dmg` 和 `latest.json` 两个文件，标为 **Latest**。
-4. 从公开地址重新核对两个附件，在旧版本的独立副本中验证 **检查更新**。发现问题时用更高的构建号修复，保留已发布的标签和文件。
+3. 验证安装包，在仓库外写好发布说明，运行 `node scripts/publish-wagent-mac.mjs "$build" "../wagent-build-$build.md"`。脚本核对签名、构建提交和分支，创建标签与草稿，上传 DMG 和更新清单。两份文件的大小和 SHA-256 均匹配后才会公开为 **Latest**。断线后用原命令重试，已上传且校验通过的文件会跳过。
+4. 用 `node scripts/publish-wagent-mac.mjs --verify "$build"` 可单独复查公开版本。在旧版本的独立副本中验证 **检查更新**。发现问题时用更高的构建号修复，保留已发布的标签和文件。
 
 ## 独立发行
 
-如果你维护自己的 fork，请先确定独立的发布仓库、产品标识和数据目录。更新器里的仓库地址与打包脚本里的公钥都是固定值。只修改 Git remote 不会改变客户端检查更新的地址。
+如果你维护自己的 fork，请先确定独立的发布仓库、产品标识和数据目录。更新器和[发布脚本](../../scripts/publish-wagent-mac.mjs)里的仓库地址与打包脚本里的公钥都是固定值。只修改 Git remote 不会改变客户端检查更新的地址。
 
 - 在自己的签名机生成 Ed25519 密钥对，仅将公钥写入打包脚本。私钥保存在仓库外的 `../../work/packaging/release-key.pem`，限制读取权限并单独备份。请勿把私钥、真实服务地址、登录信息、用户数据或整个打包目录放进提交或发布附件。
 - 同步修改 [更新器](../../apps/desktop/src/wagent/updates.ts) 的 `releases` 和[对应测试](../../apps/desktop/src/wagent/updates.test.ts)中的地址。修改包名、签名消息前缀或应用标识时，打包端和验证端必须一起改。检查 [上游商标与分发说明](../../TRADEMARK.md)。
-- 使用新密钥的首个版本需要用户手动安装。旧渠道只信任原公钥，无法通过更换 GitHub 地址迁移信任关系。
+- 发布脚本只支持已有正式版本的更新，首次发行请手动上传两个附件。使用新密钥的首个版本需要用户手动安装。旧渠道只信任原公钥，无法通过更换 GitHub 地址迁移信任关系。
 
 ### 首次生成自己的发布密钥
 

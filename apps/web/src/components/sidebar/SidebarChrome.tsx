@@ -3,6 +3,7 @@ import {
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
+  NotebookPenIcon,
   SquareTerminalIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -12,6 +13,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { openNotes } from "../notes/store";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -315,6 +317,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
+          <SidebarUtilityItem
+            icon={<NotebookPenIcon />}
+            label={gt`Notes and tasks`}
+            onClick={() => {
+              closeMobileSidebar();
+              openNotes();
+            }}
+          />
           {canOpenTerminal && (
             <SidebarUtilityItem
               icon={<SquareTerminalIcon />}

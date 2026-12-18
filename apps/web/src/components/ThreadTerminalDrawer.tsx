@@ -1,3 +1,4 @@
+import { openNotes } from "./notes/store";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -431,6 +432,7 @@ export function terminalSelectionLineRange(
 }
 
 export type TerminalContextMenuAction =
+  | "save-note"
   | "add-to-chat"
   | "copy"
   | "paste"
@@ -439,13 +441,14 @@ export type TerminalContextMenuAction =
 
 function terminalSelectionMenuItems(options?: {
   canAddToChat?: boolean;
-}): ContextMenuItem<"add-to-chat" | "copy">[] {
+}): ContextMenuItem<"add-to-chat" | "save-note" | "copy">[] {
   return [
     ...(options?.canAddToChat === false
       ? []
       : ([
           { id: "add-to-chat", label: m(msg("Add to chat")) },
         ] satisfies ContextMenuItem<"add-to-chat">[])),
+    { id: "save-note", label: m(msg("Save to Notes")) },
     { id: "copy", label: m(msg("Copy")) },
   ];
 }
@@ -1007,6 +1010,9 @@ function TerminalSessionViewport({
           return;
         }
         switch (clicked) {
+          case "save-note":
+            if (selectionAction) openNotes(selectionAction.clipboardText);
+            return;
           case "add-to-chat":
             if (selectionAction && canAddSelectionToChat()) {
               addSelectionToChat(selectionAction.clipboardText);

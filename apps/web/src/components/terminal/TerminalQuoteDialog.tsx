@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import type { Source } from "../notes/model";
 import { useNavigate } from "@tanstack/react-router";
 import {
   scopedProjectKey,
@@ -53,11 +55,13 @@ function appendExcerpt(prompt: string, selection: TerminalContextSelection) {
 
 export function TerminalQuoteDialog({
   selection,
+  note,
+  children,
   onClose,
-}: {
-  selection: TerminalContextSelection;
-  onClose: () => void;
-}) {
+}: { onClose: () => void; children?: ReactNode } & (
+  | { selection: TerminalContextSelection; note?: never }
+  | { selection?: never; note: { text: string; linked: (source: Source) => void } }
+)) {
   const gt = useGT();
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
@@ -101,22 +105,35 @@ export function TerminalQuoteDialog({
 
   function add({ thread, remote }: (typeof candidates)[number]) {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
+    const store = useComposerDraftStore.getState();
+    const append = (prompt: string) => [prompt, note?.text].filter(Boolean).join("\n\n");
     if (remote) {
       const draft = useWagent.getState().drafts.get(thread.id);
       if (!readWagentThread(ref) || draft?.status) return;
-      setDraft(thread.id, { text: appendExcerpt(draft?.text ?? "", selection) });
+      setDraft(thread.id, {
+        text: selection ? appendExcerpt(draft?.text ?? "", selection) : append(draft?.text ?? ""),
+      });
       void openWagent(thread.id);
     } else {
-      useComposerDraftStore.getState().addTerminalContexts(ref, [
-        {
-          ...selection,
-          id: randomUUID(),
-          threadId: thread.id,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
+      if (note) store.setPrompt(ref, append(store.getComposerDraft(ref)?.prompt ?? ""));
+      else
+        store.addTerminalContexts(ref, [
+          {
+            ...selection,
+            id: randomUUID(),
+            threadId: thread.id,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
       void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
     }
+    note?.linked({
+      ref,
+      remote,
+      title: thread.title,
+      updatedAt: thread.updatedAt,
+      ...(thread.latestRun ? { runId: thread.latestRun.runId } : {}),
+    });
     onClose();
   }
 
@@ -133,13 +150,18 @@ export function TerminalQuoteDialog({
             <T>Add to chat</T>
           </DialogTitle>
           <DialogDescription>
-            <T>Choose a draft. Only the selected output will be added. Nothing is sent yet.</T>
+            {note ? (
+              <T>Choose a draft. Nothing is sent yet.</T>
+            ) : (
+              <T>Choose a draft. Only the selected output will be added. Nothing is sent yet.</T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <pre className="mb-3 max-h-28 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
-            {selection.text}
+            {selection?.text ?? note?.text}
           </pre>
+          {children}
           <Command
             mode="none"
             value={query}

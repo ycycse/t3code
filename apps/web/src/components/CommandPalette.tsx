@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
+import { openNotes } from "./notes/store";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -68,6 +69,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  NotebookPenIcon,
   SquareTerminalIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -2050,6 +2052,29 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  actionItems.push(
+    {
+      kind: "action",
+      value: "action:notes",
+      searchTerms: ["notes", "tasks", "todo", "笔记", "待办", "备忘录"],
+      title: gt`Notes and tasks`,
+      icon: <NotebookPenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openNotes();
+      },
+    },
+    {
+      kind: "action",
+      value: "action:quick-note",
+      searchTerms: ["notes", "memo", "随手记"],
+      shortcutCommand: "notes.quick",
+      title: gt`Quick note`,
+      icon: <NotebookPenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openNotes("");
+      },
+    },
+  );
   if (canOpenTerminal) {
     actionItems.push({
       kind: "action",

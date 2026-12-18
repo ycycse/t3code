@@ -18,10 +18,12 @@ import { TerminalQuoteDialog } from "./TerminalQuoteDialog";
 it.each([
   { target: "Local", enabled: true },
   { target: "Shared", enabled: true },
+  { target: "Local", enabled: true, note: true },
+  { target: "Shared", enabled: true, note: true },
   { target: "Local", enabled: false },
 ])(
-  "quotes into $target with colliding thread IDs and shared sessions enabled=$enabled",
-  async ({ target, enabled }) => {
+  "quotes into $target with colliding thread IDs and shared sessions enabled=$enabled note=$note",
+  async ({ target, enabled, note }) => {
     using stack = new DisposableStack();
     const settings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(settings));
@@ -63,10 +65,18 @@ it.each([
       lineEnd: 3,
       text: "alpha\n```\nbeta",
     };
+    const links: string[] = [];
     await using _screen = await render(
       <RegistryContext value={registry}>
         <SidebarProvider>
-          <TerminalQuoteDialog selection={selection} onClose={() => {}} />
+          {note ? (
+            <TerminalQuoteDialog
+              note={{ text: "my note", linked: ({ ref }) => links.push(ref.environmentId) }}
+              onClose={() => {}}
+            />
+          ) : (
+            <TerminalQuoteDialog selection={selection} onClose={() => {}} />
+          )}
         </SidebarProvider>
       </RegistryContext>,
       { router: "/terminal" },
@@ -81,6 +91,12 @@ it.each([
     const remote = useWagent.getState().drafts.get("same");
     expect(native?.prompt).toContain("local draft");
     expect(remote?.text).toContain("remote draft");
+    if (note) {
+      expect(links).toEqual([target === "Local" ? "local" : "wagent-test"]);
+      expect(native?.prompt).toBe(target === "Local" ? "local draft\n\nmy note" : "local draft");
+      expect(remote?.text).toBe(target === "Shared" ? "remote draft\n\nmy note" : "remote draft");
+      return;
+    }
     if (target === "Local") {
       expect(native?.terminalContexts).toMatchObject([{ ...selection, threadId: ref.threadId }]);
       expect(native?.prompt).toContain("t3-context://");

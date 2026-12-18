@@ -3,12 +3,13 @@ import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   ScopedThreadRef,
   WagentCreation,
+  WagentBtwTarget,
   WagentChange,
   WagentDetail,
   WagentRequest,
   WagentResponse,
 } from "@t3tools/contracts";
-import { wagentCanSend, wagentActions } from "@t3tools/contracts";
+import { wagentCanSend, wagentActions, wagentBtwCommand } from "@t3tools/contracts";
 import { create } from "zustand";
 import { projectCatalog, type WagentThreads } from "./adapter";
 import {
@@ -24,7 +25,14 @@ import {
 import { randomUUID } from "~/lib/utils";
 
 export type Problem = Extract<WagentResponse, { type: "error" }>["code"];
-type Draft = { text: string; status?: "sending" | "uncertain"; error?: Problem };
+export type TemporaryChat = { parent: WagentBtwTarget; id: string; viewId: string };
+type Draft = {
+  text: string;
+  requestId?: string;
+  command?: string | undefined;
+  status?: "sending" | "uncertain";
+  error?: Problem;
+};
 type State = {
   detailsOpen: boolean;
   connection: string | null;
@@ -33,6 +41,7 @@ type State = {
   organizationKey: string | null;
   marks: MarksById;
   selected: string | null;
+  side: TemporaryChat | null;
   drafts: ReadonlyMap<string, Draft>;
   suspendedDrafts: { key: string; drafts: ReadonlyMap<string, Draft> } | null;
   pendingCreation: { requestId: string; sessionId?: string } | null;
@@ -47,6 +56,7 @@ const empty: State = {
   organizationKey: null,
   marks: new Map(),
   selected: null,
+  side: null,
   drafts: new Map(),
   suspendedDrafts: null,
   pendingCreation: null,
@@ -65,7 +75,7 @@ export function deactivateWagent() {
   const saved = new Map(drafts);
   for (const [id, draft] of saved) {
     if (draft.status === "sending")
-      saved.set(id, { text: draft.text, status: "uncertain", error: "uncertain" });
+      saved.set(id, { ...draft, status: "uncertain", error: "uncertain" });
   }
   useWagent.setState({
     ...empty,
@@ -158,7 +168,13 @@ export async function call(input: WagentRequest): Promise<WagentResponse> {
   if (input.op === "create" || input.op === "creationStatus")
     return { type: "error", code: "createUnknown" };
   if (input.op === "control") return { type: "error", code: "controlUnknown" };
-  return { type: "error", code: input.op === "send" ? "uncertain" : "unavailable" };
+  return {
+    type: "error",
+    code:
+      input.op === "send" || input.op === "btwStart" || input.op === "btwStop"
+        ? "uncertain"
+        : "unavailable",
+  };
 }
 
 let latestCatalogRead = 0;
@@ -176,6 +192,7 @@ export async function refreshCatalog(connection: string) {
       marks: reconcileMarks(organizationKey, marks, catalog),
       error: null,
       selected: exists ? selected : null,
+      ...(!exists && { side: null }),
     });
   } else if (result.type === "error") {
     useWagent.setState({ error: result.code });
@@ -226,6 +243,19 @@ export function setDraft(id: string, draft: Draft) {
   useWagent.setState((state) => ({ drafts: new Map(state.drafts).set(id, draft) }));
 }
 
+export function matchesSelection(state: State, detail: WagentDetail) {
+  const { selected, side } = state;
+  if (!side) return selected === detail.id && !detail.wagentBtw;
+  return (
+    selected === side.parent.sessionId &&
+    side.parent.connection === state.connection &&
+    detail.id === side.viewId &&
+    detail.wagentBtw?.parentId === selected &&
+    detail.wagentBtw.id === side.id &&
+    detail.wagentShared?.generation === side.parent.generation
+  );
+}
+
 export async function controlSession(
   connection: string,
   detail: WagentDetail,
@@ -234,7 +264,7 @@ export async function controlSession(
   const state = useWagent.getState();
   if (
     state.connection !== connection ||
-    state.selected !== detail.id ||
+    !matchesSelection(state, detail) ||
     !detail.wagentNativeSessionId ||
     !detail.wagentShared?.generation
   )
@@ -264,7 +294,8 @@ export async function sendDraft(
     !draft?.text.trim() ||
     draft.status ||
     state.connection !== connection ||
-    state.selected !== detail.id ||
+    !matchesSelection(state, detail) ||
+    wagentBtwCommand.test(draft.text) ||
     !detail.wagentShared ||
     (action ? !turnId || !wagentActions(detail)[action] : !wagentCanSend(detail))
   )

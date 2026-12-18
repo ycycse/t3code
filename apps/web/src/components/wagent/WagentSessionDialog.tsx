@@ -28,12 +28,14 @@ const isHarness = Schema.is(WagentHarness);
 export function WagentSessionDialog({
   connection,
   source,
+  project,
   onClose,
   onBrowse,
   onCreated,
 }: {
   connection: string;
   source?: WagentRow | undefined;
+  project?: { directory: string; workspaceId: string | undefined };
   onClose: () => void;
   onBrowse?: () => void;
   onCreated: (id: string) => void;
@@ -49,8 +51,8 @@ export function WagentSessionDialog({
   const [agents, setAgents] = useState<WagentHarness[]>(
     isHarness(kind) && kind !== "codex" ? ["codex", kind] : ["codex"],
   );
-  const [cwd, setCwd] = useState<string>();
-  const [workspace, setWorkspace] = useState<string>();
+  const [cwd, setCwd] = useState(project?.directory);
+  const [workspace, setWorkspace] = useState(project?.workspaceId);
   const [account, setAccount] = useState<string>();
   const [launchSettings, setLaunchSettings] = useState<
     NonNullable<WagentCreation["launchSettings"]>
@@ -80,7 +82,7 @@ export function WagentSessionDialog({
       setCwd((previous) => previous ?? value.defaultCwd);
       setWorkspace(
         (previous) =>
-          value.workspaces.find((w) => w.id === previous)?.id ??
+          previous ??
           value.workspaces.find((w) => w.id === value.defaultWorkspaceId)?.id ??
           value.workspaces[0]?.id,
       );
@@ -102,7 +104,9 @@ export function WagentSessionDialog({
     account ?? (options?.defaultAccountId || (harness === "deepseek" ? "" : "auto"));
   const accountReady = accounts.some((item) => item.value === accountId && !item.disabled);
   const directory = cwd?.trim() ?? "";
-  const ready = options && agents.includes(harness) && accountReady && directory;
+  const missingGroup =
+    options && workspace && !options.workspaces.some((group) => group.id === workspace);
+  const ready = options && agents.includes(harness) && accountReady && directory && !missingGroup;
   const submit = async () => {
     if (busy || (!pending && !ready)) return;
     setBusy(true);
@@ -242,6 +246,11 @@ export function WagentSessionDialog({
                     />
                   )}
                 </div>
+                {missingGroup && (
+                  <p role="alert" className="text-sm text-destructive">
+                    <T>Workgroup unavailable. Choose another workgroup.</T>
+                  </p>
+                )}
                 {options && (
                   <WagentLaunchPermissions
                     harness={harness}

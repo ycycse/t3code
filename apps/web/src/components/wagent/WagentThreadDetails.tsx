@@ -69,6 +69,7 @@ export function WagentThreadDetails({
     [gt`Mode`, current?.mode],
     [gt`Status`, interaction?.state],
     [gt`Queued`, interaction?.queue?.length || null],
+    [gt`Workgroup`, visible.environment ? row.workspace : null],
     [gt`Environment`, visible.environment ? row.project.workspaceRoot : null],
   ] as const;
   return (

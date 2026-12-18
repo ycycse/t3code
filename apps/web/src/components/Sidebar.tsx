@@ -279,6 +279,7 @@ import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { LOCAL_DEVICE_ICON } from "./ProjectLabel";
 import { TmuxCard, TmuxSidebar, useTmuxSidebar } from "./terminal/TmuxSidebar";
 import { openWorkspaceTmux } from "./terminal/useTerminalWorkspace";
+import { WagentSessionDialog } from "./wagent/WagentSessionDialog";
 import { wagentFolder, WagentConnectionButton, useOpenWagent } from "./wagent/WagentSidebar";
 import { WagentSourceIcon } from "./wagent/WagentIcon";
 import { organizeWagent, readWagentThread, toggleWagentDetails, useWagent } from "./wagent/store";
@@ -1217,13 +1218,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
-  const scopeGroups = pickableProjectGroups(projectGroups);
+  const remoteFolders =
+    remoteCatalog?.projects.map(({ project }) =>
+      wagentFolder(project, remoteCatalog.label, accountKey),
+    ) ?? [];
+  const scopeGroups = [...pickableProjectGroups(projectGroups), ...remoteFolders];
+  const [newRemoteProject, setNewRemoteProject] = useState<SidebarProjectSnapshot | null>(null);
+  const newRemote = remoteCatalog?.projects.find(
+    ({ project }) =>
+      project.environmentId === newRemoteProject?.environmentId &&
+      project.id === newRemoteProject.id,
+  );
+  const remoteConnection = useWagent((s) => s.connection);
   const {
     projectScopeKeys: chosenProjectScopeKeys,
     projectGroups: chosenProjectGroups,
     scopedProjectKeys: chosenScopeProjectKeys,
   } = resolveSidebarProjectScope({
-    groups: projectGroups,
+    groups: [...projectGroups, ...remoteFolders],
     keys: persistedProjectScopeKeys,
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
@@ -1308,7 +1320,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
-  const visibleRemote = scopedProjectGroups.length === 0 ? remoteCatalog : null;
+  const scopedLocalGroups = scopedProjectGroups.filter(
+    (group) => group.environmentId !== remoteCatalog?.environmentId,
+  );
+  const visibleRemote =
+    scopedProjectGroups.length === 0 || scopedLocalGroups.length !== scopedProjectGroups.length
+      ? remoteCatalog
+      : null;
   const remoteProjects = new Map(
     visibleRemote?.projects.map(({ project }) => [project.id, project]),
   );
@@ -1317,7 +1335,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? remoteProjects.get(thread.projectId)
       : undefined;
   const remoteUnread = new Map(sharedThreads.map((thread) => [thread.id, thread.unread]));
-  const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
+  const scopedProjectRefs = scopedLocalGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
@@ -1359,6 +1377,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
+    if (group.environmentId === remoteCatalog?.environmentId) {
+      setNewRemoteProject(group);
+      return;
+    }
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
@@ -1467,10 +1489,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
           [
-            ...(visibleRemote?.projects.map(({ project }) =>
-              wagentFolder(project, visibleRemote.label, accountKey),
-            ) ?? []),
-            ...scopeGroups,
+            ...remoteFolders,
+            ...pickableProjectGroups(projectGroups),
             ...projectGroups.filter((project) => project.archived),
           ]
         : scopedProjectGroups
@@ -3645,6 +3665,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    const [only] = scopedProjectGroups;
+    if (
+      !event?.shiftKey &&
+      only &&
+      scopedProjectGroups.length === 1 &&
+      only.environmentId === remoteCatalog?.environmentId
+    ) {
+      startThreadInProjectFolder(only);
+      return;
+    }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
@@ -3688,6 +3718,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      {newRemote && remoteConnection && (
+        <WagentSessionDialog
+          connection={remoteConnection}
+          project={{
+            directory: newRemote.project.workspaceRoot,
+            workspaceId: newRemote.workspaceId,
+          }}
+          onClose={() => setNewRemoteProject(null)}
+          onCreated={(id) => {
+            setNewRemoteProject(null);
+            void openWagent(id);
+          }}
+        />
+      )}
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
@@ -3704,7 +3748,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   />
                 )
               }
-              hasProjects={projectGroups.length > 0}
+              hasProjects={scopeGroups.length > 0}
               projectScope={
                 <SidebarProjectScopeMenu
                   scopeGroups={scopeGroups}
@@ -3721,7 +3765,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              newThreadDisabled={
+                projects.length === 0 &&
+                !(scopedProjectGroups.length === 1 && !scopedLocalGroups.length)
+              }
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
@@ -4225,10 +4272,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={toggleProjectFolder}
                               sourceIcon={sourceIcon}
-                              {...(!shared && {
-                                onNewThread: startThreadInProjectFolder,
-                                onContextMenu: handleProjectFolderContextMenu,
-                              })}
+                              onNewThread={startThreadInProjectFolder}
+                              {...(!shared && { onContextMenu: handleProjectFolderContextMenu })}
                             />,
                           );
                           for (const thread of folder.threads) {

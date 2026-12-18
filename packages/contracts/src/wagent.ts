@@ -172,7 +172,63 @@ export const WagentProcessPage = Schema.Struct({
 });
 export type WagentProcessPage = typeof WagentProcessPage.Type;
 
+const sideId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u));
+const sideTarget = {
+  ...target,
+  generation: Id,
+  nativeId: field,
+  kind: Schema.Literals(["codex", "claude"]),
+};
+const WagentBtwTarget = Schema.Struct(sideTarget);
+export type WagentBtwTarget = typeof WagentBtwTarget.Type;
+const WagentBtwRequest = Schema.Union([
+  Schema.Struct({ op: Schema.Literal("btwContext"), ...sideTarget }),
+  Schema.Struct({
+    op: Schema.Literal("btwStart"),
+    ...sideTarget,
+    requestId,
+    text: Schema.NonEmptyString,
+  }),
+  Schema.Struct({ op: Schema.Literals(["btwStop", "btwRead"]), ...sideTarget, requestId: sideId }),
+]);
+export type WagentBtwRequest = typeof WagentBtwRequest.Type;
+
+export const WagentBtwSide = Schema.Struct({
+  id: sideId,
+  sessionId: Id,
+  viewId: Schema.optional(Id),
+  question: Schema.String,
+  displayPreview: Schema.optional(Schema.String),
+  attention: Schema.optional(Schema.Boolean),
+  clientMessageId: Schema.optional(sideId),
+  status: Schema.Literals(["starting", "running", "completed", "interrupted", "failed"]),
+});
+const question = {
+  requestId,
+  phase: Schema.Literals(["running", "completed", "failed", "cancelled", "unknown"]),
+  question: Schema.String,
+};
+export const WagentBtwAnswer = Schema.Struct({
+  ...question,
+  parentKey: Id,
+  generation: Id,
+  nativeSessionId: field,
+  answer: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
+  synthetic: Schema.optional(Schema.Boolean),
+});
+export type WagentBtwAnswer = typeof WagentBtwAnswer.Type;
+export const WagentBtwContext = Schema.Struct({
+  id: Id,
+  wagentShared: Schema.Struct({ available: Schema.Boolean, generation: Id }),
+  wagentKind: Schema.optional(Schema.String),
+  wagentNativeSessionId: Schema.optional(Schema.String),
+  sides: Schema.optional(Schema.Array(WagentBtwSide)),
+  claudeSideQuestions: Schema.optional(Schema.Array(Schema.Struct(question))),
+});
+export type WagentBtwContext = typeof WagentBtwContext.Type;
 export const WagentRequest = Schema.Union([
+  WagentBtwRequest,
   Schema.Struct({
     op: Schema.Literal("login"),
     origin: Schema.String,
@@ -280,6 +336,15 @@ const sessionInfo = {
 };
 
 export const WagentCatalog = Schema.Struct({
+  wagentWorkspaces: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        ...choice,
+        nodeId: Schema.optional(Schema.String),
+        default: Schema.optional(Schema.Boolean),
+      }),
+    ),
+  ),
   projects: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -291,6 +356,9 @@ export const WagentCatalog = Schema.Struct({
           title: Schema.String,
           archived: Schema.Boolean,
           ...sessionInfo,
+          wagentWorkspaceId: nullableSetting,
+          wagentWorkspace: nullableSetting,
+          wagentBtwAttention: Schema.optional(Schema.Boolean),
           wagentUnread: Schema.optional(Schema.Boolean),
           wagentWorking: Schema.optional(Schema.Boolean),
           wagentAttention: Schema.optional(Schema.Boolean),
@@ -345,6 +413,7 @@ const History = {
 export const WagentHistory = Schema.Struct({ ...History, turns: Turns });
 export type WagentHistory = typeof WagentHistory.Type;
 export const WagentDetail = Schema.Struct({
+  wagentBtw: Schema.optional(Schema.Struct({ parentId: Id, id: sideId })),
   id: Id,
   title: Schema.String,
   revision: Schema.String,
@@ -399,6 +468,25 @@ export type WagentDetail = typeof WagentDetail.Type;
 
 export function wagentIsCodex(detail: WagentDetail) {
   return !detail.wagentKind || detail.wagentKind === "codex";
+}
+
+export const wagentBtwCommand = /^\s*\/(?:btw|side)(?:\s+|$)/iu;
+
+export function wagentBtwTarget(connection: string, detail: WagentDetail): WagentBtwTarget | null {
+  const { wagentShared: shared, wagentNativeSessionId: nativeId } = detail;
+  if (
+    detail.wagentBtw ||
+    detail.id.startsWith("btw:") ||
+    !shared?.available ||
+    !shared.generation ||
+    !nativeId
+  )
+    return null;
+  const target = { connection, sessionId: detail.id, generation: shared.generation, nativeId };
+  if (wagentIsCodex(detail)) return { ...target, kind: "codex" };
+  if (detail.wagentKind === "claude" && detail.wagentCapabilities?.includes("claude-side-question"))
+    return { ...target, kind: "claude" };
+  return null;
 }
 
 export function wagentActions(detail: WagentDetail) {
@@ -568,6 +656,9 @@ export const WagentErrorCode = Schema.Literals([
 ]);
 
 export const WagentResponse = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("btwContext"), context: WagentBtwContext }),
+  Schema.Struct({ type: Schema.Literal("btwSide"), side: WagentBtwSide }),
+  Schema.Struct({ type: Schema.Literal("btwAnswer"), answer: WagentBtwAnswer }),
   Schema.Struct({
     type: Schema.Literal("connected"),
     ...connection,

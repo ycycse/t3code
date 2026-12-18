@@ -37,6 +37,10 @@ import {
   ComboboxTrigger,
 } from "../ui/combobox";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
+import { isWagentEnvironment } from "../wagent/actions";
+import { WagentSourceIcon } from "../wagent/WagentIcon";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
+import { Switch } from "../ui/switch";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
@@ -96,6 +100,7 @@ export function SidebarProjectScopeMenu({
   onOpenAddProject,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
+  const folders = useClientSettings((s) => s.boringSidebarEnabled);
   const [menuState, dispatchMenu] = useReducer(reduceSidebarProjectScopeMenuState, {
     open: false,
     query: "",
@@ -166,6 +171,7 @@ export function SidebarProjectScopeMenu({
   ) => {
     event.preventDefault();
     event.stopPropagation();
+    if (isWagentEnvironment(projectGroup.environmentId)) return;
     suppressNextScopeChangeRef.current = true;
     combobox.clearHighlight();
     dispatchMenu({ type: "project-settings-opened" });
@@ -304,6 +310,7 @@ export function SidebarProjectScopeMenu({
             // The thread pin shortcut pins the highlighted project here.
             if (
               project &&
+              !isWagentEnvironment(project.environmentId) &&
               canPinProjectGroup(project) &&
               isProjectPinShortcut(event, keybindings)
             ) {
@@ -361,6 +368,7 @@ export function SidebarProjectScopeMenu({
               );
             }
             const project = projectGroupByScopeKey.get(key) ?? null;
+            const remote = project && isWagentEnvironment(project.environmentId);
             const isSelected = project
               ? projectScopeKeySet.has(key)
               : projectScopeKeys.length === 0;
@@ -397,14 +405,16 @@ export function SidebarProjectScopeMenu({
                 >
                   {label}
                 </span>
-                {project && showProjectEnvironments ? (
+                {remote ? (
+                  <WagentSourceIcon />
+                ) : project && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}
                     primaryEnvironmentId={primaryEnvironmentId}
                     machineByEnvironmentId={environmentMachineById}
                   />
                 ) : null}
-                {project ? (
+                {project && !remote ? (
                   <ProjectRowActions
                     pin={
                       canPinProjectGroup(project) ? (
@@ -440,6 +450,13 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
+        <label className="flex cursor-pointer items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+          <T>Group by project</T>
+          <Switch
+            checked={folders}
+            onCheckedChange={(value) => void updateClientSettings({ boringSidebarEnabled: value })}
+          />
+        </label>
       </ComboboxPopup>
     </Combobox>
   );

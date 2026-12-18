@@ -22,7 +22,7 @@ export function useOpenWagent() {
     if (row && (row.thread.unread || marks.get(row.thread.id)?.manualUnread)) {
       organizeWagent(scopeThreadRef(row.thread.environmentId, row.thread.id), { type: "read" });
     }
-    useWagent.setState({ selected: id });
+    useWagent.setState({ selected: id, side: null });
     if (isMobile) setOpenMobile(false);
     return navigate({ to: "/wagent" });
   };

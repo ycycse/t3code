@@ -2,10 +2,24 @@ import { Navigate } from "@tanstack/react-router";
 import { useClientSettings, useClientSettingsHydrated } from "../../hooks/useSettings";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { openWagentMenu } from "./actions";
-import { RunId, type WagentDetail, type WagentHistory } from "@t3tools/contracts";
+import {
+  RunId,
+  wagentBtwTarget,
+  type WagentDetail,
+  type WagentHistory,
+  type WagentBtwTarget,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { TriangleAlert, LogOut, RefreshCw, ChevronDown, Plus, PanelsTopLeft } from "lucide-react";
+import {
+  MessageSquareDashed,
+  TriangleAlert,
+  LogOut,
+  RefreshCw,
+  ChevronDown,
+  Plus,
+  PanelsTopLeft,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { Button } from "../ui/button";
@@ -31,9 +45,12 @@ import { WagentIcon } from "./WagentIcon";
 import { ProblemNotice } from "./ProblemNotice";
 import { WagentDetailsButton, WagentThreadDetails } from "./WagentThreadDetails";
 import { WagentProcess } from "./WagentProcess";
+import { TemporaryChatDialog, TemporaryChatHeader } from "./WagentTemporaryChat";
 import { WagentComposer } from "./WagentComposer";
 import {
   call,
+  matchesSelection,
+  type TemporaryChat,
   organizeWagent,
   loginWagent,
   refreshCatalog,
@@ -141,10 +158,12 @@ function Transcript({
   row,
   refresh,
   problem,
+  onTemporary,
 }: {
   row: WagentRow;
   refresh: () => void;
   problem: Problem | null;
+  onTemporary: ((command: string) => void) | undefined;
   detail: WagentDetail;
   connection: string;
   onError: (problem: Problem) => void;
@@ -218,6 +237,7 @@ function Transcript({
     >
       {({ scrollToEnd }) => (
         <WagentComposer
+          onTemporary={onTemporary}
           connection={connection}
           detail={detail}
           row={row}
@@ -231,15 +251,18 @@ function Transcript({
 }
 
 function Conversation({
+  side,
   connection,
   row,
   onNew,
 }: {
+  side: TemporaryChat | null;
   connection: string;
   row: WagentRow;
   onNew: () => void;
 }) {
-  const id = row.thread.id;
+  const id = side?.viewId ?? row.thread.id;
+  const [dialog, setDialog] = useState<{ target: WagentBtwTarget; command?: string } | null>(null);
   const detailsOpen = useWagent((s) => s.detailsOpen);
   const [detail, setDetail] = useState<WagentDetail | null>(null);
   const [error, setError] = useState<Problem | null>(null);
@@ -263,6 +286,11 @@ function Conversation({
       if (result.type !== "detail") {
         setError(result.type === "error" ? result.code : "invalid");
         timer = window.setTimeout(read, 10000);
+        return;
+      }
+      if (!matchesSelection(useWagent.getState(), result.detail)) {
+        setDetail(null);
+        setError("conflict");
         return;
       }
       setDetail(result.detail);
@@ -295,13 +323,31 @@ function Conversation({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- manual refresh restarts the snapshot and event stream
   }, [connection, id, version]);
 
+  const parent = !error && detail && wagentBtwTarget(connection, detail);
   return (
     <>
-      <Header row={row} refresh={refresh} onNew={onNew} />
+      {side ? (
+        <TemporaryChatHeader side={side} title={row.thread.title} refresh={refresh} />
+      ) : (
+        <Header
+          row={row}
+          refresh={refresh}
+          onNew={onNew}
+          onTemporary={parent ? () => setDialog({ target: parent }) : undefined}
+        />
+      )}
+      {dialog && (
+        <TemporaryChatDialog
+          target={dialog.target}
+          command={dialog.command}
+          onClose={() => setDialog(null)}
+        />
+      )}
       <div className="@container relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           {detail ? (
             <Transcript
+              onTemporary={parent ? (command) => setDialog({ target: parent, command }) : undefined}
               detail={detail}
               row={row}
               connection={connection}
@@ -322,11 +368,13 @@ function Conversation({
 }
 
 function Header({
+  onTemporary,
   row,
   refresh,
   onNew,
 }: {
   row?: WagentRow;
+  onTemporary?: (() => void) | undefined;
   refresh?: () => void;
   onNew: () => void;
 }) {
@@ -361,6 +409,23 @@ function Header({
       {connection && (
         <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
           {webError && <ProblemNotice code={webError} />}
+          {onTemporary && (
+            <Button
+              variant="ghost-muted"
+              size="sm"
+              onClick={onTemporary}
+              title={gt`Temporary chat` + "  /btw"}
+              aria-label={gt`Temporary chat`}
+            >
+              <MessageSquareDashed />
+              <span className="max-lg:sr-only">
+                <T>Temporary chat</T>
+              </span>
+              {row?.thread.wagentBtwAttention && (
+                <span className="size-2 rounded-full bg-warning" aria-label={gt`Needs attention`} />
+              )}
+            </Button>
+          )}
           {row && <WagentDetailsButton />}
           <Menu>
             <MenuTrigger
@@ -430,6 +495,7 @@ export function WagentPage() {
 function WagentWorkspace() {
   const connection = useWagent((s) => s.connection);
   const row = useWagent((s) => s.catalog?.rows.find(({ thread }) => thread.id === s.selected));
+  const side = useWagent((s) => s.side);
   const error = useWagent((s) => s.error);
   const [creating, setCreating] = useState<string | null>(null);
   const onNew = () => setCreating(connection);
@@ -446,7 +512,8 @@ function WagentWorkspace() {
     <SidebarInset data-chat-canvas className="h-dvh min-w-0 overflow-hidden">
       {connection && row ? (
         <Conversation
-          key={connection + row.thread.id}
+          key={connection + (side?.viewId ?? row.thread.id)}
+          side={side}
           connection={connection}
           row={row}
           onNew={onNew}

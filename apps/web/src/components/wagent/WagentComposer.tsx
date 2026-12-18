@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   wagentActions,
+  wagentBtwCommand,
   wagentCanSend,
   type WagentChange,
   type WagentDetail,
@@ -39,6 +40,7 @@ export function WagentComposer({
   scrollToEnd,
   refresh,
   problem,
+  onTemporary,
 }: {
   connection: string;
   detail: WagentDetail;
@@ -46,6 +48,7 @@ export function WagentComposer({
   scrollToEnd: () => void;
   refresh: () => void;
   problem: Problem | null;
+  onTemporary: ((command: string) => void) | undefined;
 }) {
   const gt = useGT();
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
@@ -65,7 +68,8 @@ export function WagentComposer({
   const actions = wagentActions(detail);
   const turnId = detail.interaction?.activeTurnId;
   const canFollowUp = actions.steer || actions.supplement;
-  const writable = !problem && (wagentCanSend(detail) || actions.queue || canFollowUp);
+  const asking = wagentBtwCommand.test(prompt);
+  const writable = !problem && (asking || wagentCanSend(detail) || actions.queue || canFollowUp);
   const canSend = writable && prompt.trim().length > 0 && !draft?.status && !busy;
   const { provider, current, model, effort } = wagentModelSummary(detail, row);
   const permission = current?.permissionProfile ?? detail.wagentPermissionState?.currentPermission;
@@ -102,6 +106,11 @@ export function WagentComposer({
   };
   const send = async (queue = false) => {
     if (!canSend) return;
+    if (asking) {
+      if (onTemporary) onTemporary(prompt);
+      else setNotice(gt`Temporary chat is unavailable in this session.`);
+      return;
+    }
     setNotice("");
     scrollToEnd();
     const action = queue || !canFollowUp ? "queue" : actions.supplement ? "supplement" : "steer";
@@ -278,7 +287,7 @@ export function WagentComposer({
                   compact={false}
                   canOperateThread={!problem && !busy && (writable || actions.interrupt)}
                   pendingAction={null}
-                  isRunning={actions.queue || canFollowUp}
+                  isRunning={!asking && (actions.queue || canFollowUp)}
                   runId={turnId ?? null}
                   canInterrupt={actions.interrupt && draft?.status !== "sending"}
                   canSteer={canFollowUp}

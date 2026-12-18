@@ -81,9 +81,10 @@ function threadFor(project: EnvironmentProject, session: Session) {
     latestRunId: runId,
     activeRunId: runId,
     status: running ? "running" : "idle",
-    pendingRuntimeRequest: session.wagentAttention
-      ? { id: RuntimeRequestId.make(session.id), kind: "user_input", createdAt: updatedAt }
-      : null,
+    pendingRuntimeRequest:
+      session.wagentAttention || session.wagentBtwAttention
+        ? { id: RuntimeRequestId.make(session.id), kind: "user_input", createdAt: updatedAt }
+        : null,
     latestVisibleMessage: null,
     latestUserMessageAt: updatedAt,
     hasActionableProposedPlan: false,
@@ -101,6 +102,7 @@ function threadFor(project: EnvironmentProject, session: Session) {
   });
   return {
     ...thread,
+    wagentBtwAttention: session.wagentBtwAttention,
     wagentRuntime: session.wagentRuntime,
     unread: session.wagentUnread ?? false,
     wagentKind: session.wagentKind,
@@ -109,29 +111,64 @@ function threadFor(project: EnvironmentProject, session: Session) {
 
 export function projectCatalog(connection: string, catalog: WagentCatalog, origin?: string) {
   const environmentId = EnvironmentId.make("wagent-" + connection);
-  const projects = catalog.projects.map((source) => {
-    const title = source.name || source.path;
-    const createdAt = DateTime.formatIso(instant(source.sessions[0]?.createdAt));
-    // Companion projects have no T3 asset endpoint. Use the same stable mark as local projects.
-    const { monogram, color } = deriveProjectIdentity(
-      source.name || inferProjectTitleFromPath(source.path),
+  // Companion groups its projects by cwd, but assigns a workgroup to each session.
+  // Keep the two identities separate even when they have the same display name.
+  const groups = new Map(
+    catalog.wagentWorkspaces
+      ?.filter((group) => !group.nodeId || group.nodeId === "wagent-local")
+      .map((group, index) => [group.id, { name: group.name, index }]),
+  );
+  const projects = catalog.projects
+    .flatMap((source) => {
+      const partitions = new Map<string, Session[]>();
+      for (const session of source.sessions) {
+        const key = session.wagentWorkspaceId
+          ? "id:" + session.wagentWorkspaceId
+          : session.wagentWorkspace
+            ? "name:" + session.wagentWorkspace
+            : "";
+        const rows = partitions.get(key);
+        if (rows) rows.push(session);
+        else partitions.set(key, [session]);
+      }
+      return Array.from(partitions, ([key, sessions]) => {
+        const workspaceId = sessions[0]?.wagentWorkspaceId || undefined;
+        const group = workspaceId ? groups.get(workspaceId) : undefined;
+        const workspace = group?.name || sessions[0]?.wagentWorkspace || workspaceId || "";
+        const name = source.name || source.path;
+        const title = workspace && workspace !== name ? workspace + " / " + name : name;
+        const createdAt = DateTime.formatIso(instant(sessions[0]?.createdAt));
+        // Companion projects have no T3 asset endpoint. Use the same stable mark as local projects.
+        const { monogram, color } = deriveProjectIdentity(
+          source.name || inferProjectTitleFromPath(source.path),
+        );
+        const project: EnvironmentProject = {
+          id: ProjectId.make(
+            "wagent-" + encodeURIComponent(source.id) + (key ? ":" + encodeURIComponent(key) : ""),
+          ),
+          environmentId,
+          title,
+          workspaceRoot: source.path,
+          projectIcon: { kind: "monogram", text: monogram, color },
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt,
+          updatedAt: createdAt,
+        };
+        const threads = sessions.map((session) => threadFor(project, session));
+        return { project, threads, workspaceId, workspace, order: group?.index ?? groups.size };
+      });
+    })
+    .sort(
+      (a, b) =>
+        a.order - b.order ||
+        a.workspace.localeCompare(b.workspace) ||
+        a.project.title.localeCompare(b.project.title),
     );
-    const project: EnvironmentProject = {
-      id: ProjectId.make("wagent-" + encodeURIComponent(source.id)),
-      environmentId,
-      title,
-      workspaceRoot: source.path,
-      projectIcon: { kind: "monogram", text: monogram, color },
-      defaultModelSelection: null,
-      scripts: [],
-      createdAt,
-      updatedAt: createdAt,
-    };
-    const threads = source.sessions.map((session) => threadFor(project, session));
-    return { project, threads };
-  });
   const rows = projects
-    .flatMap(({ project, threads }) => threads.map((thread) => ({ project, thread })))
+    .flatMap(({ project, threads, workspace }) =>
+      threads.map((thread) => ({ project, thread, workspace })),
+    )
     .sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt));
   return {
     environmentId,

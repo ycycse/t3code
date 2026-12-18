@@ -182,3 +182,43 @@ it("hides other accounts and elapsed reset windows, even with cached model quota
     ),
   ).toEqual([]);
 });
+
+it("keeps workgroup identity and server ordering when several groups share a directory", () => {
+  const base = { title: "Chat", archived: false };
+  const sessions = [
+    { ...base, id: "a", wagentWorkspaceId: "first", wagentWorkspace: "Old name" },
+    { ...base, id: "b", wagentWorkspaceId: "second", wagentBtwAttention: true },
+    { ...base, id: "c", wagentWorkspace: "Legacy" },
+    { ...base, id: "d" },
+    { ...base, id: "e", wagentWorkspaceId: "first" },
+    { ...base, id: "f", wagentWorkspace: "first" },
+  ];
+  const projects = [{ id: "dir", path: "/repo", name: "Repo", sessions }];
+  const catalog = projectCatalog("login", {
+    projects,
+    wagentWorkspaces: [
+      { id: "second", name: "Zeta" },
+      { id: "first", name: "Alpha" },
+      { id: "first", name: "Other", nodeId: "other" },
+    ],
+  });
+  expect(catalog.projects.map((p) => p.project.title)).toEqual([
+    "Zeta / Repo",
+    "Alpha / Repo",
+    "Repo",
+    "first / Repo",
+    "Legacy / Repo",
+  ]);
+  expect(catalog.projects.map((p) => p.threads.map((t) => t.id))).toEqual([
+    ["b"],
+    ["a", "e"],
+    ["d"],
+    ["f"],
+    ["c"],
+  ]);
+  expect(catalog.projects[0]?.threads[0]?.hasPendingUserInput).toBe(true);
+  expect(new Set(catalog.projects.map((p) => p.project.id)).size).toBe(5);
+  expect(
+    projectCatalog("other", { projects }).rows.find((r) => r.thread.id === "a")?.project.id,
+  ).toBe(catalog.projects[1]?.project.id);
+});

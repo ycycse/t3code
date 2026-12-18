@@ -1,5 +1,11 @@
 import {
   WagentCatalog,
+  WagentBtwContext,
+  WagentBtwAnswer,
+  WagentBtwSide,
+  type WagentBtwRequest,
+  wagentBtwTarget,
+  wagentBtwCommand,
   WagentCreated,
   WagentSessionOptions,
   WagentErrorCode,
@@ -21,6 +27,9 @@ import * as NodeUtil from "node:util";
 import * as Schema from "effect/Schema";
 import { settingsOutcome, validSettings } from "./runtime.ts";
 
+const decodeBtwSide = Schema.decodeUnknownSync(WagentBtwSide);
+const decodeBtwAnswer = Schema.decodeUnknownSync(WagentBtwAnswer);
+const decodeBtwContext = Schema.decodeUnknownSync(WagentBtwContext);
 const decodeCatalog = Schema.decodeUnknownSync(WagentCatalog);
 const decodeOptions = Schema.decodeUnknownSync(WagentSessionOptions);
 const decodeCreated = Schema.decodeUnknownSync(WagentCreated);
@@ -201,8 +210,9 @@ async function createSession(
 
 async function catalog(client: Connection): Promise<WagentCatalog> {
   const response = await request(client, "/api/catalog");
-  const { projects } = decodeCatalog(await response.json());
+  const { projects, ...catalog } = decodeCatalog(await response.json());
   return {
+    ...catalog,
     projects: projects
       .map((project) => ({
         ...project,
@@ -413,12 +423,101 @@ async function control(
   }
 }
 
+async function temporaryChat(client: Connection, input: WagentBtwRequest): Promise<WagentResponse> {
+  const { sessionId, generation, nativeId, kind } = input;
+  if (sessionId.startsWith("btw:")) throw requestFailed("rejected");
+  const path = sessionsPath + "/" + encodeURIComponent(sessionId) + "/btw";
+  const matches = (side: typeof WagentBtwSide.Type) =>
+    side.sessionId === sessionId && side.viewId === "btw:" + sessionId + ":" + side.id;
+  if (input.op === "btwContext") {
+    const response = await request(client, path + "-context?previews=1");
+    const context = decodeBtwContext(await response.json());
+    if (
+      context.id !== sessionId ||
+      !context.wagentShared.available ||
+      context.wagentShared.generation !== generation ||
+      (context.wagentKind ?? "codex") !== kind ||
+      (kind === "claude" && context.wagentNativeSessionId !== nativeId) ||
+      context.sides?.some((side) => !matches(side))
+    )
+      throw requestFailed("conflict");
+    return { type: "btwContext", context };
+  }
+  const { requestId } = input;
+  const read = input.op === "btwRead";
+  if (!read) {
+    if (
+      input.op === "btwStart" &&
+      (!input.text.trim() ||
+        input.text.length > 128000 ||
+        (kind === "claude" && Buffer.byteLength(input.text) > 32768))
+    )
+      throw requestFailed("rejected");
+    const current = wagentBtwTarget(client.id, await detail(client, sessionId));
+    if (
+      current?.nativeId !== nativeId ||
+      current.generation !== generation ||
+      current.kind !== kind
+    )
+      throw requestFailed("conflict");
+  }
+  // Only Claude addresses the parent SDK thread. Codex owns an independent native branch.
+  try {
+    const response = read
+      ? await request(client, path + "/" + encodeURIComponent(generation) + "/" + requestId)
+      : await request(
+          client,
+          path + (input.op === "btwStart" ? "-start" : "-stop"),
+          {
+            expectedGeneration: generation,
+            ...(kind === "claude" && { expectedThreadId: nativeId }),
+            ...(input.op === "btwStart"
+              ? { text: input.text, clientMessageId: requestId }
+              : { btwId: requestId }),
+          },
+          30000,
+        );
+    const value = await response.json();
+    if (kind === "claude") {
+      const answer = decodeBtwAnswer(value);
+      if (
+        answer.requestId === requestId &&
+        answer.parentKey === sessionId &&
+        answer.generation === generation &&
+        answer.nativeSessionId === nativeId
+      )
+        return { type: "btwAnswer", answer };
+    } else {
+      const side = decodeBtwSide(value);
+      const open = side.status === "running" || side.status === "starting";
+      if (
+        side.id === requestId &&
+        matches(side) &&
+        (input.op === "btwStop" ? !open : side.clientMessageId === requestId)
+      )
+        return { type: "btwSide", side };
+    }
+    throw requestFailed("invalid");
+  } catch (error) {
+    if (
+      read ||
+      (isRequestFailure(error) && ["expired", "conflict", "rejected"].includes(error.code))
+    )
+      throw error;
+    throw requestFailed("uncertain");
+  }
+}
+
 async function send(
   client: Connection,
   input: Extract<WagentRequest, { op: "send" }>,
   path: string,
 ): Promise<WagentResponse> {
-  if (!input.text.trim() || Buffer.byteLength(input.text) > 256 * 1024)
+  if (
+    wagentBtwCommand.test(input.text) ||
+    !input.text.trim() ||
+    Buffer.byteLength(input.text) > 256 * 1024
+  )
     throw requestFailed("rejected");
   const current = await detail(client, input.sessionId);
   const { followUp } = input;
@@ -570,6 +669,13 @@ export function createWagentClient(
       }
       if (input.op === "create" || input.op === "creationStatus")
         return await createSession(client, input);
+      if (
+        input.op === "btwContext" ||
+        input.op === "btwStart" ||
+        input.op === "btwStop" ||
+        input.op === "btwRead"
+      )
+        return await temporaryChat(client, input);
       if (input.op === "process")
         return { type: "process", page: await processPage(client, input) };
       if (input.op === "detail")

@@ -20,6 +20,7 @@ async function companion() {
     unavailable: false,
     holdStream: false,
     holdLogin: false,
+    unconfirmedSide: false,
     holdReply: false,
     revision: "rev",
     generation: "gen",
@@ -94,13 +95,21 @@ async function companion() {
       });
     if (path === "/api/catalog")
       return json({
+        wagentWorkspaces: [{ id: "lab", name: "Lab", private: "strip me" }],
         projects: [
           {
             name: "Example",
             path: "/project",
             id: "project",
             sessions: [
-              { id: "abc", title: "Example", archived: false, private: "not for IPC" },
+              {
+                id: "abc",
+                title: "Example",
+                archived: false,
+                wagentWorkspaceId: "lab",
+                wagentWorkspace: "Lab",
+                private: "not for IPC",
+              },
               { id: "old", title: "Archived", archived: true },
             ],
           },
@@ -130,6 +139,40 @@ async function companion() {
           ? [{ id: "c", kind: "commentary", text: "full", private: true }]
           : [{ id: "cmd", kind: "command", command: "pwd", output: "private" }],
       });
+    }
+    const side = (id: string) => ({
+      id,
+      sessionId: "abc",
+      viewId: "btw:abc:" + id,
+      clientMessageId: state.unconfirmedSide ? undefined : id,
+      status: "running",
+      question: "Why?",
+      private: "hidden",
+    });
+    const claudeQuestion = (id: string, phase: string) => ({
+      parentKey: "abc",
+      generation: "gen",
+      nativeSessionId: "sid",
+      requestId: id,
+      question: "Why?",
+      phase,
+      ...(phase === "completed" && { answer: "Because." }),
+    });
+    if (path === "/api/wagent/sessions/abc/btw-context?previews=1")
+      return json({
+        id: "abc",
+        wagentShared: { available: true, generation: state.generation },
+        ...(state.kind === "claude"
+          ? {
+              wagentKind: "claude",
+              wagentNativeSessionId: "sid",
+              claudeSideQuestions: [claudeQuestion(activeTurn, "running")],
+            }
+          : { sides: [side("old")] }),
+      });
+    if (path?.startsWith("/api/wagent/sessions/abc/btw/gen/")) {
+      const id = path.slice(path.lastIndexOf("/") + 1);
+      return json(state.kind === "claude" ? claudeQuestion(id, "completed") : side(id));
     }
     if (path === "/api/nodes/wagent-local/sessions/abc?fresh=1")
       return json({
@@ -232,6 +275,12 @@ async function companion() {
       const body = JSON.parse(raw);
       const action = path.split("/").at(-1);
       writes.push({ action, body });
+      if (action === "btw-start" || action === "btw-stop") {
+        const id = state.receiptId || body.clientMessageId || body.btwId;
+        if (state.kind === "claude")
+          return json(claudeQuestion(id, action === "btw-start" ? "running" : "cancelled"));
+        return json({ ...side(id), status: action === "btw-start" ? "running" : "completed" });
+      }
       const requestId = state.receiptId || body.requestId;
       if (action === "respond" && state.holdReply) {
         replyStarted.resolve();
@@ -349,6 +398,8 @@ async function companion() {
 it("uses the Companion cookie and login scope without exposing either to the renderer", async () => {
   await using c = await companion();
   expect(JSON.stringify(c.login)).not.toMatch(/private|scope|fake|not for IPC/);
+  expect(c.login.catalog.wagentWorkspaces).toEqual([{ id: "lab", name: "Lab" }]);
+  expect(c.login.catalog.projects[0]?.sessions[0]?.wagentWorkspaceId).toBe("lab");
   expect(c.login.catalog.projects[0]?.sessions.map((s) => s.id)).toEqual(["abc"]);
   expect(await c.invoke({ op: "history", ...c.target, cursor: "cursor/+" })).toMatchObject({
     type: "history",
@@ -1058,4 +1109,100 @@ it("forwards only explicitly chosen Codex launch permissions", async () => {
     params: { harness: "codex", accountId: "one", cwd: "/remote", launchSettings },
   });
   expect(c.writes).toEqual([{ requestId, accountId: "one", cwd: "/remote", launchSettings }]);
+});
+
+it("starts and ends a Codex branch without steering or interrupting the active parent", async () => {
+  await using c = await companion();
+  c.state.busy = true;
+  const target = { ...c.target, kind: "codex" as const, generation: "gen", nativeId: "sid" };
+  const requestId = c.send.clientMessageId;
+  const directory = await c.invoke({ ...target, op: "btwContext" });
+  expect(directory).toMatchObject({
+    type: "btwContext",
+    context: { sides: [{ viewId: "btw:abc:old" }] },
+  });
+  expect(JSON.stringify(directory)).not.toContain("private");
+  expect(await c.invoke({ ...target, op: "btwStart", requestId, text: "Why?" })).toMatchObject({
+    type: "btwSide",
+    side: { viewId: "btw:abc:" + requestId },
+  });
+  expect(await c.invoke({ ...target, op: "btwStop", requestId })).toMatchObject({
+    type: "btwSide",
+    side: { status: "completed" },
+  });
+  expect(c.writes).toEqual([
+    {
+      action: "btw-start",
+      body: { expectedGeneration: "gen", clientMessageId: requestId, text: "Why?" },
+    },
+    { action: "btw-stop", body: { expectedGeneration: "gen", btwId: requestId } },
+  ]);
+});
+
+it("never sends a slash command, starts nested chats or replays a mismatched receipt", async () => {
+  await using c = await companion();
+  const start = {
+    ...c.target,
+    op: "btwStart" as const,
+    kind: "codex" as const,
+    generation: "gen",
+    nativeId: "sid",
+    requestId: c.send.clientMessageId,
+    text: "Why?",
+  };
+  for (const text of [" /btw ignore", "/SIDE"])
+    expect(await c.invoke({ ...c.send, text })).toMatchObject({ code: "rejected" });
+  for (const change of [{ generation: "old" }, { nativeId: "other" }, { sessionId: "btw:abc:old" }])
+    expect(await c.invoke({ ...start, ...change })).toMatchObject({ type: "error" });
+  expect(c.writes).toHaveLength(0);
+  c.state.unconfirmedSide = true;
+  expect(await c.invoke(start)).toEqual({ type: "error", code: "uncertain" });
+  expect(c.writes).toHaveLength(1);
+  c.state.unconfirmedSide = false;
+  c.state.receiptId = "different";
+  expect(await c.invoke({ ...start, requestId: activeTurn })).toEqual({
+    type: "error",
+    code: "uncertain",
+  });
+  expect(await c.invoke({ ...start, op: "btwRead" })).toMatchObject({
+    type: "btwSide",
+    side: { id: start.requestId },
+  });
+  expect(c.writes).toHaveLength(2);
+});
+
+it("only issues Claude side questions when advertised and binds them to the native thread", async () => {
+  await using c = await companion();
+  c.state.kind = "claude";
+  const start = {
+    ...c.target,
+    op: "btwStart" as const,
+    kind: "claude" as const,
+    generation: "gen",
+    nativeId: "sid",
+    requestId: c.send.clientMessageId,
+    text: "Why?",
+  };
+  expect(await c.invoke(start)).toMatchObject({ code: "conflict" });
+  c.state.capabilities.push("claude-side-question");
+  expect(await c.invoke({ ...start, op: "btwContext" })).toMatchObject({
+    type: "btwContext",
+    context: { claudeSideQuestions: [{ requestId: activeTurn, phase: "running" }] },
+  });
+  expect(await c.invoke(start)).toMatchObject({ type: "btwAnswer", answer: { phase: "running" } });
+  expect(await c.invoke({ ...start, op: "btwRead" })).toMatchObject({
+    type: "btwAnswer",
+    answer: { answer: "Because." },
+  });
+  expect(c.writes).toEqual([
+    {
+      action: "btw-start",
+      body: {
+        expectedGeneration: "gen",
+        expectedThreadId: "sid",
+        clientMessageId: start.requestId,
+        text: "Why?",
+      },
+    },
+  ]);
 });

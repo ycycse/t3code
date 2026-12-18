@@ -1417,3 +1417,275 @@ it("turns off shared sessions, including the current route and a late login, unt
   await act(() => connectWagent({ ...login, connection: "other" }, "another-reader"));
   expect(useWagent.getState().drafts.size).toBe(0);
 });
+
+it("filters same-directory workgroups and prefills the selected folder", async () => {
+  using stack = new DisposableStack();
+  const settings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(settings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
+  const workspaces = [
+    { id: "a", name: "Alpha" },
+    { id: "b", name: "Beta" },
+  ];
+  const catalog = {
+    wagentWorkspaces: workspaces,
+    projects: [
+      {
+        id: "p",
+        name: "Repo",
+        path: "/repo",
+        sessions: workspaces.map((w) => ({
+          id: w.id,
+          title: "Session " + w.id,
+          archived: false,
+          wagentWorkspaceId: w.id,
+        })),
+      },
+    ],
+  };
+  using _bridge = desktop(async (input) => {
+    if (input.op === "options")
+      return {
+        type: "options",
+        options: { workspaces, defaultCwd: "/default", defaultWorkspaceId: "a", accounts: [] },
+      };
+    if (input.op === "catalog") return { type: "catalog", catalog };
+    if (input.op === "detail")
+      return {
+        type: "detail",
+        detail: { id: input.sessionId, title: "Example", revision: "r", turns: [] },
+      };
+    return { type: "closed" };
+  });
+  useWagent.setState({ connection: "c", catalog: projectCatalog("c", catalog), selected: "b" });
+  await using screen = await renderPage();
+  const sidebar = screen.getByRole("navigation");
+  const projects = sidebar.getByRole("combobox", { name: /^Projects/ });
+  await projects.click();
+  await page.getByRole("switch", { name: "Group by project" }).click();
+  await page.getByRole("option", { name: /Beta \/ Repo/ }).click();
+  const beta = sidebar.getByRole("button", { name: "New thread in Beta / Repo" });
+  await expect.element(beta).toBeInTheDocument();
+  await expect.element(sidebar.getByRole("button", { name: /^Session a/ })).not.toBeInTheDocument();
+  await expect.element(sidebar.getByRole("button", { name: /^Session b/ })).toBeVisible();
+  await projects.click();
+  await userEvent.keyboard("{Shift>}");
+  await page.getByRole("option", { name: /Alpha \/ Repo/ }).click();
+  await userEvent.keyboard("{/Shift}{Escape}");
+  await expect
+    .element(sidebar.getByRole("button", { name: "New thread in Alpha / Repo" }))
+    .toBeInTheDocument();
+  await expect.element(beta).toBeInTheDocument();
+  await beta.click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByLabelText("Remote directory")).toHaveValue("/repo");
+  await expect
+    .element(dialog.getByRole("combobox", { name: "Workgroup" }))
+    .toHaveTextContent("Beta");
+});
+
+function temporaryFixture(kind = "codex", questions = false) {
+  const session = { id: "main", title: "Main", archived: false, wagentKind: kind };
+  const catalog = { projects: [{ id: "p", name: "Sample", path: "/repo", sessions: [session] }] };
+  const shared = { generation: "g", available: true };
+  useWagent.setState({
+    connection: "conn",
+    selected: "main",
+    catalog: projectCatalog("conn", catalog),
+  });
+  const requests: WagentRequest[] = [];
+  const bridge = desktop(async (input) => {
+    if (input.op === "catalog") return { type: "catalog", catalog };
+    if (input.op === "detail") {
+      const child = input.sessionId !== "main";
+      return {
+        type: "detail",
+        detail: {
+          ...session,
+          id: input.sessionId,
+          revision: "r",
+          turns: [],
+          wagentShared: shared,
+          ...(child && {
+            wagentBtw: { parentId: "main", id: input.sessionId.slice("btw:main:".length) },
+          }),
+          ...(questions && { wagentCapabilities: ["claude-side-question"] }),
+          wagentNativeSessionId: child ? "child" : "parent",
+          interaction: {
+            writable: child,
+            state: child ? "idle" : "running",
+            activeTurnId: child ? null : "busy",
+            canSteer: true,
+            pending: [],
+          },
+        },
+      };
+    }
+    const side = {
+      id: "saved",
+      sessionId: "main",
+      viewId: "btw:main:saved",
+      question: "Existing question",
+      status: "running" as const,
+    };
+    if (input.op === "btwContext")
+      return {
+        type: "btwContext",
+        context: {
+          id: "main",
+          wagentShared: shared,
+          ...(questions
+            ? { wagentKind: "claude", wagentNativeSessionId: "parent", claudeSideQuestions: [] }
+            : { sides: [side] }),
+        },
+      };
+    if (input.op === "watch" || input.op === "unwatch") return { type: "closed" };
+    requests.push(input);
+    if (questions && (input.op === "btwStart" || input.op === "btwRead"))
+      return {
+        type: "btwAnswer",
+        answer: {
+          parentKey: "main",
+          generation: "g",
+          nativeSessionId: "parent",
+          requestId: input.requestId,
+          question: "Why?",
+          ...(input.op === "btwStart"
+            ? { phase: "running" }
+            : { phase: "completed", answer: "Because." }),
+        },
+      };
+    if (input.op === "btwStart") return { type: "error", code: "uncertain" };
+    if (input.op === "btwRead")
+      return {
+        type: "btwSide",
+        side: {
+          ...side,
+          id: input.requestId,
+          clientMessageId: input.requestId,
+          question: "Why?",
+          viewId: "btw:main:" + input.requestId,
+        },
+      };
+    if (input.op === "btwStop") return { type: "btwSide", side: { ...side, status: "completed" } };
+    if (input.op === "send") return { type: "sent", turnId: "follow" };
+    return { type: "closed" };
+  });
+  return { ...bridge, requests };
+}
+
+it("continues and ends only the selected branch, retaining the parent draft", async () => {
+  using fixture = temporaryFixture();
+  setDraft("main", { text: "Keep this" });
+  await using screen = await renderPage();
+  const open = screen.getByRole("button", { name: "Temporary chat", exact: true });
+  await open.click();
+  await page.getByRole("button", { name: "Existing question" }).click();
+  const editor = screen.getByRole("textbox", { name: "Message" });
+  await expect.poll(() => editor.element().textContent).toBe("");
+  await editor.click();
+  await userEvent.keyboard("more{Enter}");
+  await expect.poll(() => fixture.requests.length).toBe(1);
+  expect(fixture.requests[0]).toMatchObject({
+    op: "send",
+    sessionId: "btw:main:saved",
+    nativeId: "child",
+    text: "more",
+  });
+  await screen.getByRole("button", { name: "Back to main chat" }).click();
+  await expect.poll(() => editor.element().textContent).toBe("Keep this");
+  await open.click();
+  await page.getByRole("button", { name: "Existing question" }).click();
+  await screen.getByRole("button", { name: "End temporary chat" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "End temporary chat" }).click();
+  await expect.element(open).toBeVisible();
+  expect(fixture.requests).toHaveLength(2);
+  expect(fixture.requests[1]).toMatchObject({
+    op: "btwStop",
+    sessionId: "main",
+    requestId: "saved",
+    nativeId: "parent",
+  });
+  expect(useWagent.getState().drafts.get("main")?.text).toBe("Keep this");
+});
+
+it("checks an unconfirmed /btw by ID after reopening, without replay or steering", async () => {
+  using fixture = temporaryFixture();
+  await using screen = await renderPage();
+  const editor = screen.getByRole("textbox", { name: "Message" });
+  await editor.click();
+  await userEvent.keyboard("/btw Why?{Enter}");
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByLabelText("Temporary question")).toHaveValue("Why?");
+  await dialog.getByRole("button", { name: "Start temporary chat" }).click();
+  await expect.element(dialog.getByText(/Delivery is unconfirmed/)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await screen.getByRole("button", { name: "Temporary chat", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check status" }).click();
+  await expect.element(screen.getByRole("button", { name: "Back to main chat" })).toBeVisible();
+  expect(fixture.requests).toMatchObject([
+    { op: "btwStart", sessionId: "main", text: "Why?" },
+    { op: "btwRead", sessionId: "main" },
+  ]);
+  expect(new Set(fixture.requests.map((r) => "requestId" in r && r.requestId)).size).toBe(1);
+  await screen.getByRole("button", { name: "Back to main chat" }).click();
+  await expect.poll(() => editor.element().textContent).toBe("");
+  await editor.click();
+  await userEvent.keyboard("/side Another{Enter}");
+  await expect.element(dialog.getByLabelText("Temporary question")).toHaveValue("Another");
+});
+
+it("keeps unsupported side questions out of the main chat", async () => {
+  using fixture = temporaryFixture("claude");
+  await using screen = await renderPage();
+  const editor = screen.getByRole("textbox", { name: "Message" });
+  await editor.click();
+  await userEvent.keyboard("/btw Hello{Enter}");
+  await expect.element(screen.getByText(/Temporary chat is unavailable/)).toBeVisible();
+  expect(fixture.requests).toEqual([]);
+  expect(editor.element().textContent).toBe("/btw Hello");
+});
+
+it("reads the advertised Claude question without opening a Codex branch or overwriting the main draft", async () => {
+  using fixture = temporaryFixture("claude", true);
+  setDraft("main", { text: "Keep me" });
+  await using screen = await renderPage();
+  await screen.getByRole("button", { name: "Temporary chat", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabelText("Temporary question").fill("Why?");
+  await dialog.getByRole("button", { name: "Ask Claude" }).click();
+  await expect.element(dialog.getByRole("button", { name: "Cancel question" })).toBeVisible();
+  await expect.element(dialog.getByText("Because."), { timeout: 5000 }).toBeVisible();
+  expect(fixture.requests).toMatchObject([
+    { op: "btwStart", kind: "claude", text: "Why?" },
+    { op: "btwRead", sessionId: "main" },
+  ]);
+  expect(new Set(fixture.requests.map((r) => "requestId" in r && r.requestId)).size).toBe(1);
+  expect(useWagent.getState().side).toBeNull();
+  expect(useWagent.getState().drafts.get("main")?.text).toBe("Keep me");
+});
+
+it("keeps a newer slash command when checking a previous question from the toolbar", async () => {
+  using fixture = temporaryFixture();
+  await using screen = await renderPage();
+  await screen.getByRole("button", { name: "Temporary chat", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabelText("Temporary question").fill("From toolbar");
+  await dialog.getByRole("button", { name: "Start temporary chat" }).click();
+  await expect.element(dialog.getByText(/Delivery is unconfirmed/)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  const editor = screen.getByRole("textbox", { name: "Message" });
+  await editor.click();
+  await userEvent.keyboard("/btw Later{Enter}");
+  await expect.element(dialog.getByLabelText("Temporary question")).toHaveValue("From toolbar");
+  await dialog.getByRole("button", { name: "Edit anyway" }).click();
+  await dialog.getByRole("button", { name: "Start temporary chat" }).click();
+  await dialog.getByRole("button", { name: "Check status" }).click();
+  await screen.getByRole("button", { name: "Back to main chat" }).click();
+  await expect.poll(() => editor.element().textContent).toBe("/btw Later");
+  expect(fixture.requests).toMatchObject([
+    { op: "btwStart", text: "From toolbar" },
+    { op: "btwStart", text: "From toolbar" },
+    { op: "btwRead" },
+  ]);
+});

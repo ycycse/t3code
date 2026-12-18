@@ -8,9 +8,10 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { PlusIcon, SquareTerminalIcon, Trash2Icon, XIcon } from "lucide-react";
+import { PlusIcon, SquareTerminalIcon, TerminalIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
+import { cn } from "../../lib/utils";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useEnvironmentQueryData } from "../../state/query";
 import type { TerminalContextSelection } from "../../lib/terminalContext";
@@ -60,43 +61,52 @@ function ActiveWorkspace({
   const workspace = useTerminalWorkspace(environmentId, sessions);
   return (
     <SidebarInset className="h-dvh min-w-0 overflow-hidden">
-      <WorkspacePageHeader electron={Boolean(window.desktopBridge)}>
-        <SquareTerminalIcon className="size-4 text-muted-foreground" />
-        {workspace.groups.length > 1 ? (
-          <Select
-            value={workspace.group.id}
-            onValueChange={(id) => {
-              if (id !== null) workspace.switchGroup(id);
-            }}
-          >
-            <SelectTrigger
-              size="compact"
-              variant="ghost"
-              aria-label={gt`Terminal workspace`}
-              className="min-w-0"
-            >
-              <span className="truncate">{workspace.group.name || gt`Terminal workspace`}</span>
-            </SelectTrigger>
-            <SelectPopup>
-              {workspace.groups.map((g) => (
-                <SelectItem key={g.id} value={g.id}>
-                  {g.name || gt`Terminal workspace`}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        ) : (
-          <span className="truncate text-sm font-medium">
-            {workspace.group.name || <T>Terminal workspace</T>}
+      <WorkspacePageHeader electron={Boolean(window.desktopBridge)} data-chat-header>
+        <div className="flex min-w-0 flex-1 items-center gap-3 text-sm font-medium">
+          <span className="flex min-w-0 max-w-[42%] items-center gap-1.5 text-muted-foreground">
+            <SquareTerminalIcon className="size-4 shrink-0" />
+            <span className="truncate">{config.hostname}</span>
           </span>
-        )}
-        <div className="flex shrink-0 items-center">
+          <span aria-hidden className="text-muted-foreground">
+            /
+          </span>
+          {workspace.groups.length > 1 ? (
+            <Select
+              value={workspace.group.id}
+              onValueChange={(id) => {
+                if (id !== null) workspace.switchGroup(id);
+              }}
+            >
+              <SelectTrigger
+                size="compact"
+                variant="ghost"
+                aria-label={gt`Terminal workspace`}
+                className="min-w-0"
+              >
+                <span className="truncate text-sm font-medium text-foreground">
+                  {workspace.group.name || gt`Terminal workspace`}
+                </span>
+              </SelectTrigger>
+              <SelectPopup>
+                {workspace.groups.map((g) => (
+                  <SelectItem key={g.id} value={g.id}>
+                    {g.name || gt`Terminal workspace`}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : (
+            <span className="truncate text-sm font-medium">
+              {workspace.group.name || <T>Terminal workspace</T>}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
           {workspace.groups.length > 0 && (
             <WorkspaceAction workspace={workspace} target={workspace.group} />
           )}
           <WorkspaceAction workspace={workspace} />
         </div>
-        <span className="truncate text-xs text-muted-foreground">{config.hostname}</span>
       </WorkspacePageHeader>
       <WorkspaceTabs
         key={workspace.group.id}
@@ -136,26 +146,40 @@ function WorkspaceTabs({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {current && (
-        <div className="flex items-center gap-1 border-b border-border/60 px-3 py-1">
-          <div className="flex min-w-0 gap-1 overflow-x-auto">
+        <div className="flex items-center gap-1 px-3 pb-1">
+          <div className="flex min-w-0 gap-1 overflow-x-auto py-0.5">
             {tabs.map((tab) => {
+              const selected = tab.id === current.id;
               const label = tab.tmux ? gt`Detach from tmux` : gt`Close terminal`;
               return (
                 <div
                   key={tab.id}
-                  className={`flex shrink-0 items-center rounded-md ${tab.id === current.id ? "bg-accent" : ""}`}
+                  className={cn(
+                    "flex shrink-0 items-center rounded-md pr-0.5",
+                    selected
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:bg-accent/50",
+                  )}
                 >
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={tab.id === current.id}
+                  <button
+                    type="button"
+                    aria-label={tab.label}
+                    aria-pressed={selected}
+                    className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     onClick={() => {
                       select(tab.id);
                       setAdding(false);
                     }}
                   >
-                    <span className="max-w-44 truncate">{tab.label}</span>
-                  </Button>
+                    {tab.tmux ? (
+                      <SquareTerminalIcon aria-hidden className="size-3.5" />
+                    ) : (
+                      <TerminalIcon aria-hidden className="size-3.5" />
+                    )}
+                    <span className={cn("max-w-44 truncate", selected && "font-medium")}>
+                      {tab.tmux ?? tab.label}
+                    </span>
+                  </button>
                   <SharedTooltipTrigger
                     label={label}
                     render={
@@ -228,7 +252,7 @@ function WorkspaceTabs({
               keybindings={keybindings}
             />
           </div>
-          <div className="flex items-center justify-between gap-4 border-t border-border/60 px-4 py-2 text-xs text-muted-foreground">
+          <div className="flex items-center justify-between gap-4 px-4 py-2 text-xs text-muted-foreground">
             <span className="min-w-0 truncate">
               <T>Select output, then right-click and choose Add to chat.</T>
             </span>

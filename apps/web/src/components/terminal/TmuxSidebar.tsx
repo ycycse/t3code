@@ -1,22 +1,19 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
 import { useLocation } from "@tanstack/react-router";
-import { AuthTerminalOperateScope, type EnvironmentId, type TmuxSession } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import type { EnvironmentId, TmuxSession } from "@t3tools/contracts";
+import type { ReactNode } from "react";
 import { useGT } from "gt-react";
-import { SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { Layers2Icon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { useEnvironmentQueryData, useEnvironmentQueryRefresh } from "../../state/query";
-import { useEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { ProjectLabel } from "../ProjectLabel";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { WorkspaceAction } from "./TerminalWorkspaceControls";
-import { useTerminalWorkspace } from "./useTerminalWorkspace";
+import { currentWorkspaceTab, useTerminalWorkspace } from "./useTerminalWorkspace";
 
 type TmuxRow = TmuxSession & {
   project: EnvironmentProject | null;
@@ -29,9 +26,7 @@ export function useTmuxSidebar(
   projectIconFallbacksByKey: ReadonlyMap<string, readonly EnvironmentProject[]>,
   search: string,
 ): TmuxRow[] {
-  const allowed = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const query =
-    environmentId && allowed ? terminalEnvironment.listTmux({ environmentId, input: {} }) : null;
+  const query = environmentId ? terminalEnvironment.listTmux({ environmentId, input: {} }) : null;
   const sessions = useEnvironmentQueryData(query);
   const { refresh, isPending } = useEnvironmentQueryRefresh(query);
   useLiveRefresh(() => (isPending() ? false : refresh()), {
@@ -62,6 +57,111 @@ function scrollToOption(node: HTMLLIElement | null) {
   node?.scrollIntoView({ block: "nearest" });
 }
 
+type SearchOption = { id: string; highlight: () => void; scroll: boolean };
+
+function TerminalCard({
+  session,
+  label,
+  title,
+  status,
+  action,
+  active,
+  onOpen,
+  search,
+  description,
+}: {
+  session?: TmuxRow | undefined;
+  label: string;
+  title: string;
+  status?: ReactNode;
+  action?: ReactNode;
+  active: boolean;
+  onOpen: () => void;
+  search?: SearchOption | undefined;
+  description?: string;
+}) {
+  const project = session?.project ?? null;
+  const button = (
+    <button
+      type="button"
+      id={search?.id}
+      role={search ? "option" : undefined}
+      aria-selected={search ? active : undefined}
+      aria-current={!search && active ? "page" : undefined}
+      tabIndex={search ? -1 : undefined}
+      onMouseMove={search?.highlight}
+      onPointerDown={search ? (event) => event.preventDefault() : undefined}
+      onClick={onOpen}
+      className={cn(
+        "flex w-full cursor-pointer flex-col gap-1 overflow-hidden rounded-md px-(--sidebar-row-content-inset) py-(--sidebar-content-inset) text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        active
+          ? "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+          : "hover:bg-sidebar-row-hover",
+      )}
+    >
+      <span className="flex h-5 w-full items-center gap-1.5 text-xs text-secondary-label">
+        <ProjectLabel
+          sourceIcon={
+            <SquareTerminalIcon
+              aria-hidden
+              className={cn("shrink-0 text-icon-muted", project ? "size-3.5" : "size-4")}
+            />
+          }
+          project={project}
+          fallbackProjects={session?.fallbackProjects ?? []}
+        >
+          <span className="min-w-0 truncate">
+            {project && <span className="sr-only">tmux </span>}
+            {project?.title || label}
+          </span>
+        </ProjectLabel>
+        <span
+          className={cn(
+            "ml-auto flex min-w-5 shrink-0 items-center justify-end gap-1 tabular-nums",
+            action &&
+              "pointer-fine:group-hover/terminal:opacity-0 pointer-fine:group-has-[:focus-visible]/terminal:opacity-0 pointer-coarse:pr-6",
+          )}
+        >
+          {status}
+        </span>
+      </span>
+      <span
+        className={cn(
+          "h-5 w-full truncate text-start text-sm",
+          active
+            ? "font-medium"
+            : "text-sidebar-foreground/75 group-hover/terminal:text-sidebar-foreground group-focus-visible/terminal:text-sidebar-foreground",
+        )}
+      >
+        {title}
+      </span>
+    </button>
+  );
+  return (
+    <li
+      role="presentation"
+      className="group/terminal relative list-none py-0.5"
+      ref={search?.scroll ? scrollToOption : undefined}
+    >
+      {description ? (
+        <SharedTooltipTrigger
+          render={button}
+          label={description}
+          side="right"
+          className="whitespace-pre-line"
+        />
+      ) : (
+        button
+      )}
+      {action && (
+        <div className="pointer-events-none absolute top-2 right-2 opacity-0 group-hover/terminal:pointer-events-auto group-hover/terminal:opacity-100 group-has-[:focus-visible]/terminal:pointer-events-auto group-has-[:focus-visible]/terminal:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+          {action}
+        </div>
+      )}
+    </li>
+  );
+}
+
 export function TmuxCard({
   session,
   active,
@@ -73,73 +173,21 @@ export function TmuxCard({
   active: boolean;
   onOpen: (name: string) => void;
   onEnd?: (session: TmuxSession) => void;
-  search?: { id: string; highlight: () => void; scroll: boolean };
+  search?: SearchOption;
 }) {
   const gt = useGT();
-  const { name, attached } = session;
   return (
-    <li
-      role="presentation"
-      className="group/tmux relative"
-      ref={search?.scroll ? scrollToOption : undefined}
-    >
-      <button
-        type="button"
-        id={search?.id}
-        role={search ? "option" : undefined}
-        aria-selected={search ? active : undefined}
-        aria-current={!search && active ? "page" : undefined}
-        tabIndex={search ? -1 : undefined}
-        onMouseMove={search?.highlight}
-        onPointerDown={search ? (event) => event.preventDefault() : undefined}
-        onClick={() => onOpen(name)}
-        className={cn(
-          "flex w-full cursor-pointer flex-col gap-1 rounded-md px-2.5 py-1.5 text-left text-sm text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          active
-            ? "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-            : "hover:bg-sidebar-row-hover",
-        )}
-      >
-        <span className="flex w-full items-center gap-1.5 text-xs text-sidebar-muted-foreground">
-          <ProjectLabel
-            sourceIcon={
-              <SquareTerminalIcon
-                aria-hidden
-                className={
-                  session.project ? "size-3.5 shrink-0 text-icon-muted" : "size-4 shrink-0"
-                }
-              />
-            }
-            project={session.project}
-            fallbackProjects={session.fallbackProjects}
-          >
-            <span className="min-w-0 truncate">
-              {session.project?.title ? (
-                <>
-                  <span className="sr-only">tmux </span>
-                  {session.project.title}
-                </>
-              ) : (
-                "tmux"
-              )}
-            </span>
-          </ProjectLabel>
-          <span className="ml-auto shrink-0 text-2xs">
-            {attached ? gt`Attached` : gt`Detached`}
-          </span>
-        </span>
-        <span
-          className={cn(
-            "w-full truncate",
-            onEnd && session.identity && "pr-6",
-            active && "font-medium",
-          )}
-        >
-          {name}
-        </span>
-      </button>
-      {onEnd && session.identity && (
-        <div className="absolute right-1.5 bottom-1 opacity-0 group-hover/tmux:opacity-100 group-focus-within/tmux:opacity-100 pointer-coarse:opacity-100">
+    <TerminalCard
+      session={session}
+      label="tmux"
+      title={session.name}
+      status={session.attached ? gt`Attached` : gt`Detached`}
+      active={active}
+      onOpen={() => onOpen(session.name)}
+      search={search}
+      action={
+        onEnd &&
+        session.identity && (
           <SharedTooltipTrigger
             label={gt`End tmux session`}
             render={
@@ -153,10 +201,21 @@ export function TmuxCard({
               </Button>
             }
           />
-        </div>
-      )}
-    </li>
+        )
+      }
+    />
   );
+}
+
+export function NewTerminalWorkspace({
+  environmentId,
+  onOpen,
+}: {
+  environmentId: EnvironmentId;
+  onOpen: () => void;
+}) {
+  const workspace = useTerminalWorkspace(environmentId, []);
+  return <WorkspaceAction workspace={workspace} onCreateFromSidebar={onOpen} />;
 }
 
 export function TmuxSidebar({
@@ -171,70 +230,48 @@ export function TmuxSidebar({
   onWorkspace: () => void;
 }) {
   const gt = useGT();
-  const allowed = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const workspace = useTerminalWorkspace(environmentId, sessions);
   const onTerminal = useLocation({ select: (location) => location.pathname === "/terminal" });
-  const [expanded, setExpanded] = useLocalStorage("sidebar.tmux.expanded", true, Schema.Boolean);
-  if (!allowed) return null;
+  if (!workspace.groups.length && !sessions.length) return null;
+
+  const byName = new Map(sessions.map((session) => [session.name, session]));
   const assigned = new Set(workspace.groups.flatMap((g) => g.tabs.map((tab) => tab.tmux)));
-  const available = sessions.filter((s) => !assigned.has(s.name));
   return (
-    <section aria-label="tmux" data-thread-selection-safe className="mb-1">
-      <div className="flex items-center pr-1">
-        <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          tmux
-        </CollapsibleSectionHeader>
-        <WorkspaceAction
-          workspace={workspace}
-          onOpen={() => {
-            setExpanded(true);
-            onWorkspace();
-          }}
-        />
-      </div>
-      {expanded && (
-        <ul className="flex flex-col gap-px">
-          {workspace.groups.map((g) => {
-            const active = onTerminal && g.id === workspace.group.id;
-            const name = g.name || gt`Terminal workspace`;
-            const labels = g.tabs.map((tab) => tab.tmux ?? tab.label).join(" · ");
-            return (
-              <li key={g.id} className="group/workspace relative">
-                <button
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => {
-                    workspace.switchGroup(g.id);
-                    onWorkspace();
-                  }}
-                  className={cn(
-                    "flex w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    active
-                      ? "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-                      : "hover:bg-sidebar-row-hover",
-                  )}
-                >
-                  <SquareTerminalIcon className="size-4 shrink-0 text-icon-muted" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{name}</span>
-                    <span className="mt-0.5 block truncate text-xs text-sidebar-muted-foreground">
-                      {labels || gt`New terminal`}
-                    </span>
-                  </span>
-                  <span className="text-xs text-sidebar-muted-foreground tabular-nums group-hover/workspace:invisible group-focus-within/workspace:invisible pointer-coarse:invisible">
-                    {g.tabs.length}
-                  </span>
-                </button>
-                <div className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover/workspace:opacity-100 group-focus-within/workspace:opacity-100 pointer-coarse:opacity-100">
-                  <WorkspaceAction workspace={workspace} target={g} />
-                </div>
-              </li>
-            );
-          })}
-          {workspace.groups.length > 0 && available.length > 0 && (
-            <li className="px-2.5 pt-2 pb-1 text-xs text-sidebar-muted-foreground">{gt`Available sessions`}</li>
-          )}
-          {available.map((session) => (
+    <section aria-label="tmux" data-thread-selection-safe className="mb-px">
+      <ul className="flex flex-col gap-px">
+        {workspace.groups.map((group) => {
+          const current = currentWorkspaceTab(group);
+          const title = group.name || gt`Terminal workspace`;
+          const labels = group.tabs.map((tab) => tab.tmux ?? tab.label);
+          const tabName = current?.tmux ?? current?.label;
+          const repeat = current?.tmux?.toLowerCase() === title.toLowerCase();
+          return (
+            <TerminalCard
+              key={group.id}
+              session={current?.tmux ? byName.get(current.tmux) : undefined}
+              label={repeat ? "tmux" : (tabName ?? gt`New terminal`)}
+              title={title}
+              description={[title, ...labels].join("\n")}
+              status={
+                labels.length > 1 && (
+                  <>
+                    <Layers2Icon aria-hidden className="size-3.5" />
+                    {labels.length}
+                  </>
+                )
+              }
+              active={onTerminal && group.id === workspace.group.id}
+              onOpen={() => {
+                workspace.switchGroup(group.id);
+                onWorkspace();
+              }}
+              action={<WorkspaceAction workspace={workspace} target={group} />}
+            />
+          );
+        })}
+        {sessions
+          .filter((s) => !assigned.has(s.name))
+          .map((session) => (
             <TmuxCard
               key={session.identity ?? session.name}
               onEnd={workspace.endTmux}
@@ -243,8 +280,7 @@ export function TmuxSidebar({
               active={false}
             />
           ))}
-        </ul>
-      )}
+      </ul>
     </section>
   );
 }

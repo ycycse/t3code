@@ -173,6 +173,10 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   vi.mocked(useQuietThreadShells).mockReturnValue([
     { ...threadShell(local.id, 1), title: "lab chat" },
   ]);
+  // A collapsed section from an older build must not strand workspaces after the header is removed.
+  const collapsedKey = "sidebar.tmux.expanded";
+  localStorage.setItem(collapsedKey, "false");
+  stack.defer(() => localStorage.removeItem(collapsedKey));
   // Existing single-workspace installs keep terminal ids when switching for the first time.
   const id = "existing-shell";
   localStorage.setItem(
@@ -209,6 +213,7 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   );
   expect(assigned.right).toBeLessThanOrEqual(terminal.getBoundingClientRect().left);
   const end = screen.getByRole("button", { name: "End tmux session", exact: true });
+  await userEvent.hover(card);
   await userEvent.click(end);
   const confirm = page.getByRole("alertdialog");
   await expect
@@ -217,9 +222,25 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   await expect.element(confirm.getByText(/Running jobs may stop/)).toBeVisible();
   await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
   await expect.element(confirm).not.toBeInTheDocument();
-  const legacy = screen.getByRole("button", { name: /Terminal workspace.*Shell 1/ });
+  await expect
+    .element(screen.getByRole("button", { name: "tmux", exact: true }))
+    .not.toBeInTheDocument();
+  const legacy = screen.getByRole("button", { name: /Shell 1.*Terminal workspace/ });
   await expect.element(legacy).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "New workspace" }));
+  const agent = screen.getByRole("button", { name: /lab chat/ });
+  const agentTitle = agent.getByText("lab chat").element().getBoundingClientRect();
+  for (const [row, title] of [
+    [legacy, "Terminal workspace"],
+    [card, "lab-notes"],
+  ] as const) {
+    const cardBox = row.element().getBoundingClientRect();
+    const titleBox = row.getByText(title, { exact: true }).element().getBoundingClientRect();
+    const agentBox = agent.element().getBoundingClientRect();
+    expect(cardBox.height).toBeCloseTo(agentBox.height, 0);
+    expect(titleBox.left).toBeCloseTo(agentTitle.left, 0);
+    expect(titleBox.top - cardBox.top).toBeCloseTo(agentTitle.top - agentBox.top, 0);
+  }
+  await userEvent.click(screen.getByRole("button", { name: "New terminal workspace" }));
   const dialog = page.getByRole("dialog");
   await userEvent.fill(dialog.getByRole("textbox"), "Evaluation");
   await userEvent.click(dialog.getByRole("button", { name: "Create", exact: true }));
@@ -228,11 +249,14 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   openWorkspaceTmux(environmentId, "metrics", "create-or-attach");
   await userEvent.click(legacy);
   expect(read()).toMatchObject({ active: id, tabs: [{ id }] });
+  await userEvent.hover(legacy);
   await userEvent.click(screen.getByRole("button", { name: "Rename workspace" }).first());
   await userEvent.fill(dialog.getByRole("textbox"), "Training");
   await userEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
   expect(read()).toMatchObject({ name: "Training", active: id, tabs: [{ id }] });
-  await expect.element(screen.getByRole("button", { name: /lab-notes/ })).toBeVisible();
+  const evaluation = screen.getByRole("button", { name: /Evaluation/ });
+  await expect.element(evaluation.getByText("metrics")).toBeVisible();
+  expect(evaluation.element().querySelector('[data-slot="project-monogram"]')).toBeNull();
   const search = screen.getByRole("combobox", { name: "Search threads" });
   await userEvent.click(search);
   await userEvent.keyboard("lab{ArrowDown}");
@@ -248,6 +272,12 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
     active: labId,
     tabs: [{ id: labId, tmux: "lab-notes", attachOnly: true }, { tmux: "metrics" }],
   });
+  await expect.element(evaluation.getByText(/Nested$/)).toBeVisible();
+  expect(evaluation.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe(
+    "N",
+  );
+  await expect.element(evaluation).toHaveAttribute("aria-current", "page");
+  await expect.element(card).not.toBeInTheDocument();
   closingWorkspaceTabs.add(labId);
   stack.defer(() => closingWorkspaceTabs.delete(labId));
   openWorkspaceTmux(environmentId, "lab-notes", "attach");

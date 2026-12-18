@@ -4,7 +4,7 @@ T3 Code includes integrated terminals running on the environment's host machine,
 
 ## Independent terminal workspace
 
-Open **Terminal workspace** from the bottom of the sidebar, or search for `tmux` in the command palette. The workspace runs on the primary host. Switching chats leaves your terminals running.
+Choose **New terminal workspace** next to the sidebar search field to create a named workspace. To return to the last workspace, choose **Terminal workspace** at the bottom of the sidebar or search for `tmux` in the command palette. The workspace runs on the primary host. Switching chats leaves your terminals running.
 
 - Choose **New shell** for a regular terminal. Use **+** to open additional tabs.
 - With tmux installed on the host, enter a new or existing session name and choose **Open tmux**. Use `tmux ls` in a regular shell to see active sessions. Close the tmux tab or press `Ctrl+B` followed by `D` with the default tmux bindings to detach. Select its sidebar card to reattach.
@@ -12,11 +12,11 @@ Open **Terminal workspace** from the bottom of the sidebar, or search for `tmux`
 
 ### Switch or end tmux sessions
 
-The **tmux** group shows sessions on the primary host’s default tmux socket, including those started outside the app. Clear the project filter to see them. Choose a card to switch to its tab or attach to the session. If the active pane is inside a project, the card shows the project icon and name followed by a small terminal icon. For nested projects, the closest enclosing project wins. Search by session or project name, then use the arrow keys and Enter to open a result.
+Clear the project filter to see terminal cards alongside chats. Each workspace card returns to its last selected tab. Hover over the card and choose the pencil to rename the workspace. Sessions on the primary host’s default tmux socket that have no tab yet appear as individual cards, including sessions started outside the app. Choose one to attach it to the current workspace. If the active pane is inside a project, the card shows the project icon and name followed by a small terminal icon. For nested projects, the closest enclosing project wins. Search by session or project name, then use the arrow keys and Enter to open a result.
 
 **Attached** means at least one client is connected. **Detached** sessions keep running and stay in the sidebar. The list refreshes while you use the app and drops ended sessions. SSH sessions on other machines and custom tmux sockets have separate lists.
 
-To stop a session, choose **End tmux session** at the bottom right of the terminal, or hover over its sidebar card and choose the trash icon. Check the session name and confirm. This closes all its windows for everyone connected. Running jobs can stop and unsaved work can be lost. To keep jobs running, use the **×** on the tab to detach instead.
+To stop a session, choose **End tmux session** at the bottom right of the terminal, or hover over an individual session card and choose the trash icon. Check the session name and confirm. This closes all its windows for everyone connected. Running jobs can stop and unsaved work can be lost. To keep jobs running, use the **×** on the tab to detach instead.
 
 ## Choose a shell
 

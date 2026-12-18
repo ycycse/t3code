@@ -1,6 +1,7 @@
 import { T, useGT } from "gt-react";
-import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { PencilIcon, PlusIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
+import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -16,11 +17,11 @@ import type { TerminalGroup, useTerminalWorkspace } from "./useTerminalWorkspace
 export function WorkspaceAction({
   workspace,
   target,
-  onOpen,
+  onCreateFromSidebar,
 }: {
   workspace: ReturnType<typeof useTerminalWorkspace>;
   target?: TerminalGroup;
-  onOpen?: () => void;
+  onCreateFromSidebar?: () => void;
 }) {
   const gt = useGT();
   const [value, setValue] = useState<string | null>(null);
@@ -33,15 +34,24 @@ export function WorkspaceAction({
   );
   return (
     <>
-      <Button
-        aria-label={title}
-        title={title}
-        size="icon-xs"
-        variant="ghost-muted"
-        onClick={() => setValue(target ? target.name || gt`Terminal workspace` : "")}
-      >
-        {target ? <PencilIcon /> : <PlusIcon />}
-      </Button>
+      {onCreateFromSidebar ? (
+        <SidebarHeaderIconButton label={gt`New terminal workspace`} onClick={() => setValue("")}>
+          <SquareTerminalIcon />
+          <span className="absolute right-0.5 bottom-0.5 rounded-full bg-sidebar">
+            <PlusIcon className="size-2.5" strokeWidth={3} />
+          </span>
+        </SidebarHeaderIconButton>
+      ) : (
+        <Button
+          aria-label={title}
+          title={title}
+          size="icon-xs"
+          variant="ghost-muted"
+          onClick={() => setValue(target ? target.name || gt`Terminal workspace` : "")}
+        >
+          {target ? <PencilIcon /> : <PlusIcon />}
+        </Button>
+      )}
       <Dialog
         open={value !== null}
         onOpenChange={(open) => {
@@ -56,7 +66,7 @@ export function WorkspaceAction({
               if (!name || duplicate) return;
               workspace.nameGroup(name, target);
               setValue(null);
-              if (!target) onOpen?.();
+              if (!target) onCreateFromSidebar?.();
             }}
           >
             <DialogHeader>

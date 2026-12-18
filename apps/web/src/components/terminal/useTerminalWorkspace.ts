@@ -58,6 +58,10 @@ function updateGroup(state: Store, id: string, edit: (g: TerminalGroup) => Termi
 
 export type WorkspaceTab = (typeof Workspace.Type.tabs)[number];
 
+export function currentWorkspaceTab(group: TerminalGroup) {
+  return group.tabs.find((tab) => tab.id === group.active) ?? group.tabs.at(-1);
+}
+
 // An external rename or switch-client changes a tab's target without changing its PTY id.
 function withLiveNames(state: Store, sessions: readonly TmuxSession[]): Store {
   const names = new Map(
@@ -118,7 +122,7 @@ export function useTerminalWorkspace(
   const state = withLiveNames(migrate(data), sessions);
   const groups = state.groups;
   const group = groups.find((g) => g.id === state.selected) ?? blank;
-  const { tabs, active } = group;
+  const { tabs } = group;
   const save = (edit: (g: TerminalGroup) => TerminalGroup) =>
     write((value) => updateGroup(migrate(value), group.id, edit));
 
@@ -149,7 +153,7 @@ export function useTerminalWorkspace(
     });
   }
 
-  const current = tabs.find((tab) => tab.id === active) ?? tabs.at(-1);
+  const current = currentWorkspaceTab(group);
 
   const refreshTmux = useAtomRefresh(terminalEnvironment.listTmux({ environmentId, input: {} }));
   const close = useAtomCommand(terminalEnvironment.close, "terminal close");

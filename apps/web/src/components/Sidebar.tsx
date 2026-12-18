@@ -72,6 +72,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   type TmuxSession,
   type ContextMenuSource,
   type ScopedThreadRef,
@@ -277,7 +278,12 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { LOCAL_DEVICE_ICON } from "./ProjectLabel";
-import { TmuxCard, TmuxSidebar, useTmuxSidebar } from "./terminal/TmuxSidebar";
+import {
+  NewTerminalWorkspace,
+  TmuxCard,
+  TmuxSidebar,
+  useTmuxSidebar,
+} from "./terminal/TmuxSidebar";
 import { openWorkspaceTmux } from "./terminal/useTerminalWorkspace";
 import { WagentSessionDialog } from "./wagent/WagentSessionDialog";
 import { wagentFolder, WagentConnectionButton, useOpenWagent } from "./wagent/WagentSidebar";
@@ -1595,8 +1601,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       titleLimit: 50,
     });
   const primaryIsLocal = useIsClientHostEnvironment(primaryEnvironmentId);
+  const canOperateTerminal = useEnvironmentScope(primaryEnvironmentId, AuthTerminalOperateScope);
+  const terminalHost =
+    canOperateTerminal && scopedProjectGroups.length === 0 ? primaryEnvironmentId : null;
   const tmuxSessions = useTmuxSidebar(
-    scopedProjectGroups.length === 0 ? primaryEnvironmentId : null,
+    terminalHost,
     projects,
     projectIconFallbacksByKey,
     threadSearchQuery,
@@ -3747,15 +3756,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
-              connectionAction={
-                wagentEnabled && (
-                  <WagentConnectionButton
-                    onOpen={() => {
-                      setProjectScopeKeys([]);
-                      clearThreadSearch();
-                    }}
-                  />
-                )
+              sessionActions={
+                <>
+                  {terminalHost && !isSearchingThreads && (
+                    <NewTerminalWorkspace environmentId={terminalHost} onOpen={() => openTmux()} />
+                  )}
+                  {wagentEnabled && (
+                    <WagentConnectionButton
+                      onOpen={() => {
+                        setProjectScopeKeys([]);
+                        clearThreadSearch();
+                      }}
+                    />
+                  )}
+                </>
               }
               hasProjects={scopeGroups.length > 0}
               projectScope={
@@ -3804,9 +3818,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {!isSearchingThreads && primaryEnvironmentId && scopedProjectGroups.length === 0 && (
+          {!isSearchingThreads && terminalHost && (
             <TmuxSidebar
-              environmentId={primaryEnvironmentId}
+              environmentId={terminalHost}
               sessions={tmuxSessions}
               onWorkspace={() => openTmux()}
               onOpen={openTmux}

@@ -116,6 +116,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     var(--sidebar)
   );
   --sidebar-row-content-inset: 0.625rem;
+  /* The project chevron and its gap leave the icon aligned with child content. */
+  --sidebar-project-indent: 1.125rem;
   --command-shell-inset: 0.5rem;
   --command-content-inset: 1rem;
   --floating-content-inset: 0.75rem;

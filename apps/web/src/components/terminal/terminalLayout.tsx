@@ -83,7 +83,7 @@ export function useTerminalLayout(
             className="list-none"
             style={{
               marginInlineStart: parent.key.startsWith("folder:")
-                ? "2rem"
+                ? "var(--sidebar-project-indent)"
                 : Math.min((parent.depth ?? 0) + 1, 6) * 12,
             }}
           >

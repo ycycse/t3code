@@ -68,7 +68,9 @@ Mobile shows groups. Create and edit them on web or desktop. Threads on a machin
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.
 
-On web and desktop, **Settings → Appearance → Sidebar thread rows → Customize** controls the layout of pinned, grouped, and ungrouped threads. Toggle **Group by project** inside the preview to compare layouts without changing how your sidebar is grouped.
+On web and desktop, collapsing a project hides all its rows, including the current thread. Its conversation stays open. The number beside the project shows how many threads are hidden.
+
+**Settings → Appearance → Sidebar thread rows → Customize** controls the layout of pinned, grouped, and ungrouped threads. Toggle **Group by project** inside the preview to compare layouts without changing how your sidebar is grouped.
 
 On desktop, WAgent threads in different directories share a folder when they belong to the same workgroup. Keep **Project name** in your layout to see each thread’s directory. Hover over a thread for its full path. The **+** on a workgroup starts a session in its most recently active directory. You can change it before creating the session.
 

@@ -1750,7 +1750,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         outline ? "relative" : "[content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
         props.followsGroupDrag && "z-20 bg-sidebar",
-        variant === "folder" && "ps-12",
+        variant === "folder" && "ps-(--sidebar-project-indent)",
         (props.dragInGroup ?? outline) && "ps-5",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}

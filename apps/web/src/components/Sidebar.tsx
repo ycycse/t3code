@@ -645,10 +645,17 @@ function useSidebarThreads(input: {
             projectExpandedById,
             expansionKeys(folder.group),
           );
-          const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
-          // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
+          if (collapsed) {
+            return {
+              group: folder.group,
+              collapsed,
+              threads: EMPTY_THREADS,
+              hiddenThreads: folder.threads,
+              canShowLess: false,
+            };
+          }
+          const showAll = showAllFolderKeys.has(folder.group.projectKey);
+          const tail = folder.threads.slice(PROJECT_FOLDER_PREVIEW_COUNT);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
           return {
@@ -657,7 +664,7 @@ function useSidebarThreads(input: {
             threads: listsAll
               ? folder.threads
               : [
-                  ...folder.threads.slice(0, previewCount),
+                  ...folder.threads.slice(0, PROJECT_FOLDER_PREVIEW_COUNT),
                   ...routeThreadOnly(tail, routeRowThreadKey),
                 ],
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,

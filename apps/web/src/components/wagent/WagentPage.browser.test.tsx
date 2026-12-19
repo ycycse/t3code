@@ -615,8 +615,10 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
   const directory = alpha.getByText("Sample", { exact: true });
   await expect.element(directory).toBeVisible();
   const childTitle = alpha.getByText("Alpha", { exact: true });
-  expect(childTitle.element().getBoundingClientRect().left).toBeGreaterThan(
-    folderName.element().getBoundingClientRect().left,
+  const projectIcon = folder.querySelector('[data-slot="project-monogram"]')!;
+  expect(childTitle.element().getBoundingClientRect().left).toBeCloseTo(
+    projectIcon.getBoundingClientRect().left,
+    0,
   );
   expect(parseFloat(getComputedStyle(directory.element()).fontSize)).toBeLessThan(
     parseFloat(getComputedStyle(childTitle.element()).fontSize),
@@ -654,6 +656,56 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
   await pin.getByRole("button", { name: "Unpin thread" }).click();
   await expect.element(pin.getByText("Sample", { exact: true })).toBeVisible();
   expect(pin.element().getAttribute("data-sidebar-parent")).toMatch(/^folder:/);
+});
+
+it("collapses a workgroup even when its only thread is open, without closing the conversation", async () => {
+  using stack = new DisposableStack();
+  const settings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(settings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+  const session = { id: "s", title: "Review", archived: false, wagentWorkspace: "Harness" };
+  const catalog = { projects: [{ id: "p", name: "Repo", path: "/repo", sessions: [session] }] };
+  using _bridge = desktop(async (input) => {
+    if (input.op === "catalog") return { type: "catalog", catalog };
+    if (input.op === "detail")
+      return {
+        type: "detail",
+        detail: {
+          ...session,
+          revision: "r",
+          turns: [
+            {
+              id: "t",
+              status: "completed",
+              timeline: [{ kind: "assistant", id: "reply", message: { text: "Review complete" } }],
+            },
+          ],
+        },
+      };
+    return { type: "closed" };
+  });
+  useWagent.setState({
+    connection: "c",
+    selected: session.id,
+    catalog: projectCatalog("c", catalog),
+  });
+  await using screen = await renderPage();
+  const sidebar = screen.getByRole("navigation", { name: "", exact: true });
+  const folder = sidebar.getByRole("button", { name: /^Harness/ });
+  const row = sidebar.getByRole("button", { name: /^Review/ });
+  const reply = screen.getByText("Review complete", { exact: true });
+  await expect.element(reply).toBeVisible();
+  await expect.element(row).toBeVisible();
+  await expect.element(row).toHaveAttribute("aria-current", "page");
+  await folder.click();
+  await expect.element(folder).toHaveAttribute("aria-expanded", "false");
+  await expect.element(row).not.toBeInTheDocument();
+  await expect.element(folder.getByText("1", { exact: true })).toBeVisible();
+  await expect.element(reply).toBeVisible();
+  await folder.click();
+  await expect.element(folder).toHaveAttribute("aria-expanded", "true");
+  await expect.element(row).toBeVisible();
+  await expect.element(row).toHaveAttribute("aria-current", "page");
 });
 
 it("keeps a shelf with only WAgent rows, preserves drafts and wakes on new remote activity", async () => {

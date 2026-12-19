@@ -565,7 +565,7 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
         id: "p",
         name: "Sample",
         path: "/sample",
-        sessions: ids.map((id) => ({ id, title: id, archived: false })),
+        sessions: ids.map((id) => ({ id, title: id, archived: false, wagentWorkspace: "Team" })),
       },
     ],
   });
@@ -609,9 +609,17 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
     .all()
     .find((label) => folder.contains(label.element()))!;
   const childTitle = alpha.getByText("Alpha", { exact: true });
-  expect(childTitle.element().getBoundingClientRect().left).toBeCloseTo(
-    folderName.element().getBoundingClientRect().left,
-    0,
+  expect(folder).toHaveAccessibleName(/^Team \/ Sample/);
+  expect(folder.textContent).not.toContain("Team");
+  await userEvent.hover(folder);
+  await expect.element(page.getByText("Team / Sample", { exact: true })).toBeVisible();
+  await userEvent.unhover(folder);
+  const nameBox = folderName.element().getBoundingClientRect();
+  expect(folder.querySelector(".lucide-chevron-down")!.getBoundingClientRect().right).toBeLessThan(
+    nameBox.left,
+  );
+  expect(childTitle.element().getBoundingClientRect().left - nameBox.left).toBeGreaterThanOrEqual(
+    8,
   );
   expect(alpha.element().querySelector('img[src*="will-symbol"]')).toBeNull();
   await act(async () => {
@@ -625,6 +633,22 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
     .poll(() => screen.getByRole("textbox", { name: "Message" }).element().textContent)
     .toBe("");
   expect(useWagent.getState().drafts.get("Alpha")?.text).toBe("Private draft");
+  const { thread } = useWagent.getState().catalog!.rows[0]!;
+  await act(async () => {
+    organizeWagent(
+      { environmentId: thread.environmentId, threadId: thread.id },
+      { type: "pin", orderKey: "a" },
+    );
+  });
+  const pin = screen.getByRole("button", { name: /^Beta/ });
+  await expect.element(pin).toHaveAttribute("data-testid", "sidebar-row-pinned");
+  await expectWillMark(pin.element());
+  await userEvent.hover(pin);
+  await expect.element(page.getByText(/Beta.*Team \/ Sample/)).toBeVisible();
+  expect(pin.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe("SE");
+  expect(pin.element().getBoundingClientRect().height).toBeCloseTo(32, 0);
+  await pin.getByRole("button", { name: "Unpin thread" }).click();
+  await expect.element(pin).toHaveAttribute("data-testid", "sidebar-row-folder");
 });
 
 it("keeps a shelf with only WAgent rows, preserves drafts and wakes on new remote activity", async () => {
@@ -1479,6 +1503,11 @@ it("filters same-directory workgroups and prefills the selected folder", async (
     .element(sidebar.getByRole("button", { name: "New thread in Alpha / Repo" }))
     .toBeInTheDocument();
   await expect.element(beta).toBeInTheDocument();
+  for (const workspace of workspaces) {
+    const header = sidebar.getByRole("button", { name: workspace.name + " / Repo", exact: true });
+    await expect.element(header.getByText(workspace.name, { exact: true })).toBeVisible();
+    await expect.element(header.getByText("Repo", { exact: true })).toBeVisible();
+  }
   await beta.click();
   const dialog = page.getByRole("dialog");
   await expect.element(dialog.getByLabelText("Remote directory")).toHaveValue("/repo");

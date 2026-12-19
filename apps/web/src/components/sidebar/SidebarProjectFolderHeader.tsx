@@ -35,13 +35,10 @@ export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
 }
 
-/**
- * A project folder in the boring sidebar. It reads like a shelf header: a trailing
- * count and chevron, with the count only while closed and a status dot whenever hidden
- * threads need you.
- */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  name: string;
+  workspaceHint: string;
   parent?: string;
   sourceIcon?: ReactNode;
   collapsed: boolean;
@@ -77,65 +74,36 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-2 list-none first:mt-0"
+      className="group/project-folder relative mt-1.5 list-none first:mt-0"
     >
-      <button
-        type="button"
-        data-sidebar-row={rowId}
-        data-sidebar-parent={props.parent ? "dir:" + props.parent : undefined}
-        data-project-folder={group.projectKey}
-        aria-expanded={!collapsed}
-        onClick={() => props.onToggle(group)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          props.onContextMenu?.(
-            group,
-            { x: event.clientX, y: event.clientY },
-            contextMenuSourceOf(event),
-          );
-        }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+      <SharedTooltipTrigger
+        label={group.displayName}
+        side="right"
+        render={
+          <button
+            type="button"
+            data-sidebar-row={rowId}
+            data-sidebar-parent={props.parent ? "dir:" + props.parent : undefined}
+            data-project-folder={group.projectKey}
+            aria-expanded={!collapsed}
+            aria-label={
+              group.displayName +
+              (dot ? m(FOLDER_DOT_LABEL[dot]) : "") +
+              (hasCount ? " · " + hiddenThreads.length : "")
+            }
+            onClick={() => props.onToggle(group)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              props.onContextMenu?.(
+                group,
+                { x: event.clientX, y: event.clientY },
+                contextMenuSourceOf(event),
+              );
+            }}
+            className="flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+          />
+        }
       >
-        <ProjectLabel
-          sourceIcon={props.sourceIcon}
-          project={group}
-          fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-          className="flex-1 gap-2.5"
-        >
-          <span
-            className="min-w-0 truncate text-sm font-medium text-sidebar-foreground/90"
-            dir={textDirection(group.displayName)}
-          >
-            {group.displayName}
-          </span>
-        </ProjectLabel>
-        {dot ? (
-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
-            <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
-          </span>
-        ) : null}
-        {props.onNewThread ? (
-          <>
-            {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
-            <span
-              className={cn(
-                "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
-                !hasCount &&
-                  "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-sidebar-action-for]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
-              )}
-            >
-              {hasCount ? (
-                <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
-                  {hiddenThreads.length}
-                </span>
-              ) : null}
-            </span>
-          </>
-        ) : hasCount ? (
-          <span className="text-xs tabular-nums text-sidebar-muted-foreground">
-            {hiddenThreads.length}
-          </span>
-        ) : null}
         <ChevronDownIcon
           aria-hidden
           className={cn(
@@ -143,10 +111,48 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             collapsed && "-rotate-90",
           )}
         />
-      </button>
-      {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
+        <ProjectLabel
+          project={group}
+          fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+          className="flex-1 gap-1.5"
+        >
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <span
+              className="truncate text-xs font-medium text-sidebar-foreground/80"
+              dir={textDirection(props.name)}
+            >
+              {props.name}
+            </span>
+            {props.workspaceHint && (
+              <span
+                className="max-w-[40%] shrink-0 truncate text-2xs text-sidebar-muted-foreground"
+                dir="auto"
+              >
+                {props.workspaceHint}
+              </span>
+            )}
+          </span>
+        </ProjectLabel>
+        {dot ? (
+          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])} />
+        ) : null}
+        {hasCount && (
+          <span className="text-2xs tabular-nums text-sidebar-muted-foreground">
+            {hiddenThreads.length}
+          </span>
+        )}
+        <span
+          className={cn(
+            "flex shrink-0 items-center justify-center",
+            props.onNewThread &&
+              "size-4 pointer-fine:group-hover/project-folder:invisible pointer-fine:group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:me-6",
+          )}
+        >
+          {props.sourceIcon}
+        </span>
+      </SharedTooltipTrigger>
       {props.onNewThread && (
-        <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
+        <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
           <SharedTooltipTrigger
             render={
               <Button

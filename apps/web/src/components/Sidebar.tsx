@@ -1357,12 +1357,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectGroups.length === 0 || scopedLocalGroups.length !== scopedProjectGroups.length
       ? remoteCatalog
       : null;
-  const remoteProjects = new Map(
-    visibleRemote?.projects.map(({ project }) => [project.id, project]),
-  );
+  const remoteProjects = new Map(visibleRemote?.projects.map((entry) => [entry.project.id, entry]));
   const remoteProject = (thread: EnvironmentThreadShell) =>
     thread.environmentId === remoteCatalog?.environmentId
-      ? remoteProjects.get(thread.projectId)
+      ? remoteProjects.get(thread.projectId)?.project
       : undefined;
   const remoteUnread = new Map(sharedThreads.map((thread) => [thread.id, thread.unread]));
   const scopedProjectRefs = scopedLocalGroups.flatMap((project) => project.memberProjectRefs);
@@ -4133,9 +4131,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ? folderRowsMultiline
                               ? "folder-multiline"
                               : "folder"
-                            : isCard
-                              ? "card"
-                              : "slim";
+                            : section === "pinned" &&
+                                projectFolders !== null &&
+                                !folderRowsMultiline
+                              ? "pinned"
+                              : isCard
+                                ? "card"
+                                : "slim";
                         return (
                           <MemoSortableThreadRow
                             key={threadKey}
@@ -4415,6 +4417,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             const folderRow = sidebarFolderRowId(folder.group.projectKey);
                             const shared =
                               folder.group.environmentId === visibleRemote?.environmentId;
+                            const remote = shared ? remoteProjects.get(folder.group.id) : undefined;
                             const sourceIcon = shared ? (
                               <WagentSourceIcon />
                             ) : (
@@ -4429,6 +4432,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 key={`project-folder:${folder.group.projectKey}`}
                                 parent={row.parent}
                                 group={folder.group}
+                                name={remote?.name ?? folder.group.displayName}
+                                workspaceHint={remote?.workspaceHint ?? ""}
                                 collapsed={folder.collapsed}
                                 hiddenThreads={folder.hiddenThreads}
                                 onToggle={toggleProjectFolder}
@@ -4482,7 +4487,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               items.push(
                                 <li
                                   key={"nested:" + folderRow}
-                                  className="list-none"
+                                  className="mt-1 list-none"
                                   style={{ marginInlineStart: Math.min(row.depth, 5) * 12 }}
                                 >
                                   <ul className="flex flex-col gap-px">{items.splice(start)}</ul>

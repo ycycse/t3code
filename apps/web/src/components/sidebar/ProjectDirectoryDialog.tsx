@@ -35,7 +35,7 @@ export function DirectoryRow({
 }) {
   return (
     <li
-      className="mt-2 list-none first:mt-0"
+      className="mt-3 list-none first:mt-0"
       style={{ marginInlineStart: Math.min(depth, 5) * 12 }}
     >
       <button
@@ -44,10 +44,10 @@ export function DirectoryRow({
         data-sidebar-parent={parent ? "dir:" + parent : undefined}
         aria-expanded={!directory.collapsed}
         onClick={onToggle}
-        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-(--sidebar-row-content-inset) text-sm font-medium text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-md px-(--sidebar-row-content-inset) text-sm font-semibold text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ChevronRightIcon
-          className={cn("size-3.5 shrink-0 text-icon-muted", !directory.collapsed && "rotate-90")}
+          className={cn("size-3 shrink-0 text-icon-muted", !directory.collapsed && "rotate-90")}
         />
         <FolderIcon className="size-4 shrink-0 text-icon-muted" />
         <span className="truncate">{directory.name}</span>

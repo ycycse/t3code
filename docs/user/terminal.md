@@ -4,7 +4,7 @@ T3 Code includes integrated terminals running on the environment's host machine,
 
 ## Independent terminal workspace
 
-Choose **New terminal workspace** next to the sidebar search field to create a named workspace. To return to the last workspace, choose **Terminal workspace** at the bottom of the sidebar or search for `tmux` in the command palette. The workspace runs on the primary host. Switching chats leaves your terminals running.
+Choose **New terminal workspace** next to the sidebar search field to create a named workspace. To return to the last workspace, click its name in the sidebar or search for `tmux` in the command palette. The workspace runs on the primary host. Switching chats leaves your terminals running.
 
 - Choose **New shell** for a regular terminal. Use **+** to open additional tabs.
 - With tmux installed on the host, enter a new or existing session name and choose **Open tmux**. Use `tmux ls` in a regular shell to see active sessions. Close the tmux tab or press `Ctrl+B` followed by `D` with the default tmux bindings to detach. Select its sidebar card to reattach.
@@ -12,7 +12,7 @@ Choose **New terminal workspace** next to the sidebar search field to create a n
 
 ### Switch or end tmux sessions
 
-Clear the project filter to see terminal cards alongside chats. Each workspace card returns to its last selected tab. Hover over the card and choose the pencil to rename the workspace. Sessions on the primary host’s default tmux socket that have no tab yet appear as individual cards, including sessions started outside the app. Choose one to attach it to the current workspace. If the active pane is inside a project, the card shows the project icon and name followed by a small terminal icon. For nested projects, the closest enclosing project wins. Search by session or project name, then use the arrow keys and Enter to open a result.
+Clear the project filter to see terminal cards alongside chats. Each workspace card returns to its last selected tab. Hover over the workspace name to see the tabs, with a dot beside the active one. Choose the pencil to rename it. Sessions on the primary host’s default tmux socket that have no tab yet appear as individual cards, including sessions started outside the app. Choose one to attach it to the current workspace. If the active pane is inside a project, the card shows the project icon beside a small terminal icon. Hover to see the project name and connection status. For nested projects, the closest enclosing project wins. Search by session or project name, then use the arrow keys and Enter to open a result.
 
 Drag a terminal card to the upper or lower half of a conversation to insert it before or after that row. Drop on a thread group, project or folder heading to place it inside. Drag back to the top of the list to move it out. Flat and project views remember their positions independently on this device. Drag tabs horizontally to reorder them within a workspace. Moving a card or tab keeps the same terminal connection.
 

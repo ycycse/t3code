@@ -75,7 +75,11 @@ export function useTerminalLayout(
           <li
             key={id}
             className="list-none"
-            style={{ marginInlineStart: Math.min((parent.depth ?? 0) + 1, 6) * 12 }}
+            style={{
+              marginInlineStart: parent.key.startsWith("folder:")
+                ? "2rem"
+                : Math.min((parent.depth ?? 0) + 1, 6) * 12,
+            }}
           >
             <ul>{card}</ul>
           </li>

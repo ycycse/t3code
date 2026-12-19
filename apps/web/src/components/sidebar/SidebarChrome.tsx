@@ -4,7 +4,6 @@ import {
   ChartNoAxesColumnIcon,
   SettingsIcon,
   NotebookPenIcon,
-  SquareTerminalIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -23,13 +22,7 @@ import {
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
-import { AuthTerminalOperateScope } from "@t3tools/contracts";
-import { useEnvironmentScope } from "../../state/session";
-import {
-  useIssuesSupported,
-  usePullRequestsSupported,
-  usePrimaryEnvironmentId,
-} from "../../state/environments";
+import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -272,7 +265,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/settings" });
   };
 
-  const canOpenTerminal = useEnvironmentScope(usePrimaryEnvironmentId(), AuthTerminalOperateScope);
   const handleUsageClick = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -325,16 +317,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               openNotes();
             }}
           />
-          {canOpenTerminal && (
-            <SidebarUtilityItem
-              icon={<SquareTerminalIcon />}
-              label={gt`Terminal workspace`}
-              onClick={() => {
-                closeMobileSidebar();
-                void navigate({ to: "/terminal" });
-              }}
-            />
-          )}
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}

@@ -125,6 +125,7 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
     project: string;
     nativeId: string | null | undefined;
   }[] = [];
+  const nameCounts = new Map<string, number>();
   const projects = catalog.projects
     .flatMap((source) => {
       const partitions = new Map<string, Session[]>();
@@ -157,6 +158,7 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
         const group = workspaceId ? groups.get(workspaceId) : undefined;
         const workspace = group?.name || sessions[0]?.wagentWorkspace || workspaceId || "";
         const name = source.name || source.path;
+        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
         const title = workspace && workspace !== name ? workspace + " / " + name : name;
         const createdAt = DateTime.formatIso(instant(sessions[0]?.createdAt));
         // Companion projects have no T3 asset endpoint. Use the same stable mark as local projects.
@@ -177,7 +179,14 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
           updatedAt: createdAt,
         };
         const threads = sessions.map((session) => threadFor(project, session));
-        return { project, threads, workspaceId, workspace, order: group?.index ?? groups.size };
+        return {
+          project,
+          name,
+          threads,
+          workspaceId,
+          workspace,
+          order: group?.index ?? groups.size,
+        };
       });
     })
     .sort(
@@ -194,7 +203,10 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
   return {
     environmentId,
     archived,
-    projects,
+    projects: projects.map((entry) => ({
+      ...entry,
+      workspaceHint: (nameCounts.get(entry.name) ?? 0) > 1 ? entry.workspace : "",
+    })),
     rows,
     label: origin ? new URL(origin).host : fallback.displayName,
   };

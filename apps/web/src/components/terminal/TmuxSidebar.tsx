@@ -65,7 +65,7 @@ function TerminalCard({
   session,
   label,
   title,
-  status,
+  tabCount = 0,
   action,
   active,
   onOpen,
@@ -76,12 +76,12 @@ function TerminalCard({
   session?: TmuxRow | undefined;
   label: string;
   title: string;
-  status?: ReactNode;
+  tabCount?: number;
   action?: ReactNode;
   active: boolean;
   onOpen: () => void;
   search?: SearchOption | undefined;
-  description?: string;
+  description: string;
 }) {
   const project = session?.project ?? null;
   const button = (
@@ -96,6 +96,9 @@ function TerminalCard({
         }
       }}
       role={search ? "option" : undefined}
+      aria-label={[title, project?.title, label, tabCount > 1 && tabCount]
+        .filter(Boolean)
+        .join(" · ")}
       aria-selected={search ? active : undefined}
       aria-current={!search && active ? "page" : undefined}
       tabIndex={search ? -1 : undefined}
@@ -103,47 +106,45 @@ function TerminalCard({
       onPointerDown={search ? (event) => event.preventDefault() : undefined}
       onClick={onOpen}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-1 overflow-hidden rounded-md px-(--sidebar-row-content-inset) py-(--sidebar-content-inset) text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "flex h-8 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         active
           ? "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "hover:bg-sidebar-row-hover",
       )}
     >
-      <span className="flex h-5 w-full items-center gap-1.5 text-xs text-secondary-label">
-        <ProjectLabel
-          sourceIcon={
-            <SquareTerminalIcon
-              aria-hidden
-              className={cn("shrink-0 text-icon-muted", project ? "size-3.5" : "size-4")}
-            />
-          }
-          project={project}
-          fallbackProjects={session?.fallbackProjects ?? []}
-        >
-          <span className="min-w-0 truncate">
-            {project && <span className="sr-only">tmux </span>}
-            {project?.title || label}
-          </span>
-        </ProjectLabel>
-        <span
-          className={cn(
-            "ml-auto flex min-w-5 shrink-0 items-center justify-end gap-1 tabular-nums",
-            action &&
-              "pointer-fine:group-hover/terminal:opacity-0 pointer-fine:group-has-[:focus-visible]/terminal:opacity-0 pointer-coarse:pr-6",
-          )}
-        >
-          {status}
-        </span>
-      </span>
+      <ProjectLabel
+        sourceIcon={
+          <SquareTerminalIcon
+            aria-hidden
+            className={cn("shrink-0 text-icon-muted", project ? "size-3.5" : "size-4")}
+          />
+        }
+        project={project}
+        fallbackProjects={session?.fallbackProjects ?? []}
+      />
       <span
         className={cn(
-          "h-5 w-full truncate text-start text-sm",
+          "min-w-0 flex-1 truncate text-start text-sm",
           active
             ? "font-medium"
-            : "text-sidebar-foreground/75 group-hover/terminal:text-sidebar-foreground group-focus-visible/terminal:text-sidebar-foreground",
+            : "text-sidebar-foreground/85 group-hover/terminal:text-sidebar-foreground",
         )}
       >
         {title}
+      </span>
+      <span
+        className={cn(
+          "flex shrink-0 items-center justify-end gap-1 text-xs tabular-nums text-sidebar-muted-foreground",
+          action &&
+            "min-w-4 pointer-fine:group-hover/terminal:opacity-0 pointer-fine:group-has-[:focus-visible]/terminal:opacity-0 pointer-coarse:pr-6",
+        )}
+      >
+        {tabCount > 1 && (
+          <>
+            <Layers2Icon aria-hidden className="size-3.5" />
+            {tabCount}
+          </>
+        )}
       </span>
     </button>
   );
@@ -152,21 +153,17 @@ function TerminalCard({
       data-terminal-id={cardId}
       data-thread-selection-safe
       role="presentation"
-      className="group/terminal relative list-none py-0.5"
+      className="group/terminal relative list-none"
       ref={search?.scroll ? scrollToOption : undefined}
     >
-      {description ? (
-        <SharedTooltipTrigger
-          render={button}
-          label={description}
-          side="right"
-          className="whitespace-pre-line"
-        />
-      ) : (
-        button
-      )}
+      <SharedTooltipTrigger
+        render={button}
+        label={[project?.title, description].filter(Boolean).join("\n")}
+        side="right"
+        className="whitespace-pre-line"
+      />
       {action && (
-        <div className="pointer-events-none absolute top-2 right-2 opacity-0 group-hover/terminal:pointer-events-auto group-hover/terminal:opacity-100 group-has-[:focus-visible]/terminal:pointer-events-auto group-has-[:focus-visible]/terminal:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+        <div className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center opacity-0 group-hover/terminal:pointer-events-auto group-hover/terminal:opacity-100 group-has-[:focus-visible]/terminal:pointer-events-auto group-has-[:focus-visible]/terminal:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
           {action}
         </div>
       )}
@@ -190,13 +187,14 @@ export function TmuxCard({
   search?: SearchOption;
 }) {
   const gt = useGT();
+  const connection = session.attached ? gt`Attached` : gt`Detached`;
   return (
     <TerminalCard
       cardId={cardId}
       session={session}
-      label="tmux"
+      label={"tmux · " + connection}
       title={session.name}
-      status={session.attached ? gt`Attached` : gt`Detached`}
+      description={session.name + " · " + connection}
       active={active}
       onOpen={() => onOpen(session.name)}
       search={search}
@@ -269,7 +267,9 @@ function TerminalRows({
     const id = "workspace:" + group.id;
     const current = currentWorkspaceTab(group);
     const title = group.name || gt`Terminal workspace`;
-    const labels = group.tabs.map((tab) => tab.tmux ?? tab.label);
+    const labels = group.tabs.map(
+      (tab) => (tab.id === current?.id ? "• " : "  ") + (tab.tmux ?? tab.label),
+    );
     const tabName = current?.tmux ?? current?.label;
     const repeat = current?.tmux?.toLowerCase() === title.toLowerCase();
     cards.set(
@@ -278,17 +278,10 @@ function TerminalRows({
         key={id}
         cardId={id}
         session={current?.tmux ? byName.get(current.tmux) : undefined}
-        label={repeat ? "tmux" : (tabName ?? gt`New terminal`)}
+        label={repeat ? "" : (tabName ?? gt`New terminal`)}
         title={title}
         description={[title, ...labels].join("\n")}
-        status={
-          labels.length > 1 && (
-            <>
-              <Layers2Icon aria-hidden className="size-3.5" />
-              {labels.length}
-            </>
-          )
-        }
+        tabCount={labels.length}
         active={onTerminal && group.id === workspace.group.id}
         onOpen={() => {
           workspace.switchGroup(group.id);

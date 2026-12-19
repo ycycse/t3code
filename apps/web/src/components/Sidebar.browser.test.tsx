@@ -203,20 +203,16 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
       </SidebarProvider>
     </RegistryContext>,
   );
-  const card = screen.getByRole("button", { name: /tmux.*Nested.*lab-notes/ });
+  const card = screen.getByRole("button", { name: /^lab-notes.*Nested.*tmux.*Attached$/ });
   const terminal = card.element().querySelector(".lucide-square-terminal")!;
   expect(card.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe("N");
-  const assigned = card
-    .getByText(/Nested$/)
-    .element()
-    .getBoundingClientRect();
-  const unassigned = screen.getByRole("button", { name: /Detached.*lab/ });
+  const unassigned = screen.getByRole("button", { name: /^lab .*tmux.*Detached$/ });
   expect(unassigned.element().querySelector('[data-slot="project-monogram"]')).toBeNull();
-  expect(assigned.left).toBeCloseTo(
-    unassigned.getByText("tmux", { exact: true }).element().getBoundingClientRect().left,
-    0,
+  await expect.element(card.getByText("lab-notes", { exact: true })).toBeVisible();
+  expect(card.element().textContent).not.toContain("Nested");
+  expect(terminal.getBoundingClientRect().right).toBeLessThan(
+    card.getByText("lab-notes").element().getBoundingClientRect().left,
   );
-  expect(assigned.right).toBeLessThanOrEqual(terminal.getBoundingClientRect().left);
   const end = screen.getByRole("button", { name: "End tmux session", exact: true });
   await userEvent.hover(card);
   await userEvent.click(end);
@@ -230,10 +226,10 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   await expect
     .element(screen.getByRole("button", { name: "tmux", exact: true }))
     .not.toBeInTheDocument();
-  const legacy = screen.getByRole("button", { name: /Shell 1.*Terminal workspace/ });
+  const legacy = screen.getByRole("button", { name: /^Terminal workspace.*Shell 1/ });
   await expect.element(legacy).toBeVisible();
   const agent = screen.getByRole("button", { name: /lab chat/ });
-  const agentTitle = agent.getByText("lab chat").element().getBoundingClientRect();
+
   for (const [row, title] of [
     [legacy, "Terminal workspace"],
     [card, "lab-notes"],
@@ -241,9 +237,12 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
     const cardBox = row.element().getBoundingClientRect();
     const titleBox = row.getByText(title, { exact: true }).element().getBoundingClientRect();
     const agentBox = agent.element().getBoundingClientRect();
-    expect(cardBox.height).toBeCloseTo(agentBox.height, 0);
-    expect(titleBox.left).toBeCloseTo(agentTitle.left, 0);
-    expect(titleBox.top - cardBox.top).toBeCloseTo(agentTitle.top - agentBox.top, 0);
+    expect(cardBox.height).toBeLessThan(agentBox.height);
+    const icon = row.element().querySelector(".lucide-square-terminal")!.getBoundingClientRect();
+    expect(icon.top + icon.height / 2).toBeCloseTo(titleBox.top + titleBox.height / 2, 0);
+    expect(titleBox.top + titleBox.height / 2).toBeCloseTo(cardBox.top + cardBox.height / 2, 0);
+    expect(titleBox.right).toBeLessThanOrEqual(cardBox.right);
+    expect(row.element().getAttribute("draggable")).toBe("true");
   }
   const placementKey = "sidebar.terminals." + environmentId + ".flat";
   stack.defer(() => localStorage.removeItem(placementKey));
@@ -263,7 +262,6 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
       target.dispatchEvent(event("drop"));
     });
   };
-  expect(legacy.element().getAttribute("draggable")).toBe("true");
   await drop(legacy.element(), agent.element(), true);
   const comesBefore = (a: Element, b: Element) =>
     !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -304,7 +302,10 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   await userEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
   expect(read()).toMatchObject({ name: "Training", active: id, tabs: [{ id }] });
   const evaluation = screen.getByRole("button", { name: /Evaluation/ });
-  await expect.element(evaluation.getByText("metrics")).toBeVisible();
+  await expect.element(evaluation).toHaveAccessibleName(/^Evaluation.*metrics.*2$/);
+  await expect.element(evaluation.getByText("2", { exact: true })).toBeVisible();
+  await userEvent.hover(evaluation);
+  await expect.element(page.getByText(/lab-notes\s+• metrics/)).toBeVisible();
   expect(evaluation.element().querySelector('[data-slot="project-monogram"]')).toBeNull();
   const search = screen.getByRole("combobox", { name: "Search threads" });
   await userEvent.click(search);
@@ -321,7 +322,7 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
     active: labId,
     tabs: [{ id: labId, tmux: "lab-notes", attachOnly: true }, { tmux: "metrics" }],
   });
-  await expect.element(evaluation.getByText(/Nested$/)).toBeVisible();
+  await expect.element(evaluation).toHaveAccessibleName(/^Evaluation.*Nested.*lab-notes.*2$/);
   expect(evaluation.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe(
     "N",
   );

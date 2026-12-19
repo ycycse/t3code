@@ -78,6 +78,7 @@ export function openWagentMenu(
 export function wagentMenuAction(action: string) {
   return (
     [
+      "archive",
       "pin",
       "unpin",
       "settle",

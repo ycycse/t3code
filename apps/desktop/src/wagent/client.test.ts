@@ -17,6 +17,7 @@ async function companion() {
   const loginStarted = Promise.withResolvers<void>();
   const writes: unknown[] = [];
   const state = {
+    archived: false,
     explorer: true,
     unavailable: false,
     holdStream: false,
@@ -116,6 +117,26 @@ async function companion() {
         status: "completed",
         sessionId: "new",
       });
+    if (path === "/api/wagent/sessions/abc/metadata") {
+      const current = () => ({
+        sessionId: "abc",
+        nativeSessionId: "sid",
+        archived: state.archived,
+        revision: "a".repeat(64),
+      });
+      if (req.method === "GET") return json(current());
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const data = JSON.parse(raw);
+      writes.push(data);
+      state.archived = data.patch.archived;
+      return json({
+        requestId: state.receiptId || data.requestId,
+        sessionId: "abc",
+        status: "updated",
+        metadata: current(),
+      });
+    }
     if (path === "/api/catalog")
       return json({
         wagentWorkspaces: [{ id: "lab", name: "Lab", private: "strip me" }],
@@ -128,7 +149,8 @@ async function companion() {
               {
                 id: "abc",
                 title: "Example",
-                archived: false,
+                archived: state.archived,
+                wagentNativeSessionId: "sid",
                 wagentWorkspaceId: "lab",
                 wagentWorkspace: "Lab",
                 private: "not for IPC",
@@ -418,12 +440,57 @@ async function companion() {
   };
 }
 
+it("archives and restores only the matching native session with a revision-checked patch", async () => {
+  await using c = await companion();
+  const input = {
+    op: "archive" as const,
+    ...c.target,
+    nativeId: "sid",
+    requestId: c.send.clientMessageId,
+    archived: true,
+  };
+  expect(await c.invoke({ ...input, nativeId: "replacement" })).toMatchObject({
+    type: "error",
+    code: "conflict",
+  });
+  expect(c.writes).toEqual([]);
+  expect(await c.invoke(input)).toEqual({ type: "archiveUpdated" });
+  expect(await c.invoke({ ...input, requestId: activeTurn })).toEqual({ type: "archiveUpdated" });
+  expect(c.writes).toEqual([
+    { requestId: input.requestId, expectedRevision: "a".repeat(64), patch: { archived: true } },
+  ]);
+  expect(
+    await c.invoke({
+      ...input,
+      requestId: "22222222-0000-4000-8000-000000000000",
+      archived: false,
+    }),
+  ).toEqual({ type: "archiveUpdated" });
+  expect(c.state.archived).toBe(false);
+  expect(c.writes).toHaveLength(2);
+});
+
+it("does not retry or accept a metadata receipt for another request", async () => {
+  await using c = await companion();
+  c.state.receiptId = activeTurn;
+  expect(
+    await c.invoke({
+      op: "archive",
+      ...c.target,
+      nativeId: "sid",
+      requestId: c.send.clientMessageId,
+      archived: true,
+    }),
+  ).toMatchObject({ type: "error", code: "invalid" });
+  expect(c.writes).toHaveLength(1);
+});
+
 it("uses the Companion cookie and login scope without exposing either to the renderer", async () => {
   await using c = await companion();
   expect(JSON.stringify(c.login)).not.toMatch(/private|scope|fake|not for IPC/);
   expect(c.login.catalog.wagentWorkspaces).toEqual([{ id: "lab", name: "Lab" }]);
   expect(c.login.catalog.projects[0]?.sessions[0]?.wagentWorkspaceId).toBe("lab");
-  expect(c.login.catalog.projects[0]?.sessions.map((s) => s.id)).toEqual(["abc"]);
+  expect(c.login.catalog.projects[0]?.sessions.map((s) => s.id)).toEqual(["abc", "old"]);
   expect(await c.invoke({ op: "history", ...c.target, cursor: "cursor/+" })).toMatchObject({
     type: "history",
     history: {

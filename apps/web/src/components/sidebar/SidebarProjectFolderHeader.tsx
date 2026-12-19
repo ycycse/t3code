@@ -42,6 +42,7 @@ export function sidebarFolderRowId(projectKey: string) {
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  parent?: string;
   sourceIcon?: ReactNode;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
@@ -81,6 +82,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       <button
         type="button"
         data-sidebar-row={rowId}
+        data-sidebar-parent={props.parent ? "dir:" + props.parent : undefined}
         data-project-folder={group.projectKey}
         aria-expanded={!collapsed}
         onClick={() => props.onToggle(group)}

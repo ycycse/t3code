@@ -16,6 +16,7 @@ import {
   connectWagent,
   loginWagent,
   refreshCatalog,
+  setWagentArchived,
   sendDraft,
   setDraft,
   organizeWagent,
@@ -1768,4 +1769,39 @@ it("does not browse the remote filesystem root when the project path is missing"
   );
   await expect.element(screen.getByText("Unable to open this directory.")).toBeVisible();
   expect(reads).toEqual([]);
+});
+
+it("confirms archive state from the same remote session even when the write reply is lost", async () => {
+  const session = { id: "A", wagentNativeSessionId: "native", title: "Chat", archived: false };
+  const catalog = { projects: [{ id: "p", name: "Example", path: "/repo", sessions: [session] }] };
+  let writes = 0;
+  let failRead = false;
+  using _bridge = desktop(async (input) => {
+    if (input.op === "catalog" && !failRead) return { type: "catalog", catalog };
+    if (input.op === "archive") {
+      writes++;
+      session.archived = input.archived;
+      if (failRead) return { type: "archiveUpdated" };
+    }
+    return { type: "error", code: "unavailable" };
+  });
+  const initial = projectCatalog("c", catalog);
+  const { thread } = initial.rows[0]!;
+  const ref = { environmentId: initial.environmentId, threadId: thread.id };
+  useWagent.setState({ connection: "c", selected: session.id, catalog: initial });
+  organizeWagent(ref, { type: "settle" });
+  setDraft(session.id, { text: "draft" });
+  expect(await setWagentArchived(ref, true, "old")).toBe(false);
+  expect(writes).toBe(0);
+  expect(await setWagentArchived(ref, true, "native")).toBe(true);
+  expect(useWagent.getState().selected).toBeNull();
+  expect(useWagent.getState().catalog?.rows).toHaveLength(0);
+  expect(useWagent.getState().catalog?.archived).toHaveLength(1);
+  expect(await setWagentArchived(ref, false, "native")).toBe(true);
+  expect(useWagent.getState().marks.get(session.id)?.settledAt).toBeNull();
+  expect(useWagent.getState().drafts.get(session.id)?.text).toBe("draft");
+  expect(writes).toBe(2);
+  failRead = true;
+  expect(await setWagentArchived(ref, true, "native")).toBe(false);
+  expect(writes).toBe(3);
 });

@@ -97,6 +97,10 @@ The most recently updated active session opens on sign-in. Shared sessions appea
 
 Right-click a shared session or open its chat header menu to pin or unpin it (default shortcut on Mac `⌘⇧P`). Drag to reorder it alongside local threads. Snooze, mark unread and rename also work locally. Renaming sets a personal alias and leaves the shared title unchanged.
 
+Choose **Projects → Organize projects** to create folders and subfolders. Assign local and WAgent projects to folders and select **Done** to see the full grouped sidebar. Removing a folder promotes its contents one level. The layout stays on this client and leaves files and remote workgroups in place.
+
+Right-click a shared thread and select **Archive** to update its status on Companion. The change is visible to other clients. History and running jobs are preserved. To restore a thread, connect to the same Companion and choose **WAgent → Archived threads**. In the all-projects settings view, select **Unarchive** in the WAgent section. This requires support for session metadata on Companion.
+
 Hover over a shared session and select the check mark, or right-click and choose **Settle thread**. To bring it back, expand **Settled** and choose **Un-settle thread**. Sending a message or detecting new activity also brings a session back. These marks are local to this desktop profile, server and account. They do not stop, archive or delete shared sessions.
 
 Local threads stay in T3 Code. WAgent holds its own history and runs the remote agent. The desktop uses Companion HTTP and server-sent events for shared sessions. It does not register an ACP provider in the local model picker. This connection requires neither SSH nor a T3 installation on the remote machine. The desktop remembers the server address and local organization marks. Credentials and drafts are kept in memory only. **Disconnect** clears the current WAgent session and drafts.

@@ -184,6 +184,58 @@ export async function call(input: WagentRequest): Promise<WagentResponse> {
   };
 }
 
+// A metadata write may have reached Companion even if the reply was lost.
+// Confirm against a fresh catalog in either case. Never replay a patch against a newer revision.
+const archiving = new Set<string>();
+function archiveEntry(catalog: WagentThreads, id: string, archived: boolean) {
+  return archived
+    ? catalog.archived.find((row) => row.id === id)
+    : catalog.rows.find((row) => row.thread.id === id)?.thread;
+}
+
+export async function setWagentArchived(
+  ref: ScopedThreadRef,
+  archived: boolean,
+  nativeId: string | null | undefined,
+) {
+  const { catalog, connection } = useWagent.getState();
+  const sessionId = ref.threadId;
+  if (!connection || catalog?.environmentId !== ref.environmentId) return false;
+  const entry = archiveEntry(catalog, sessionId, !archived);
+  if (!entry || entry.nativeId !== nativeId) return false;
+  const key = connection + ":" + sessionId;
+  if (archiving.has(key)) return false;
+  archiving.add(key);
+  try {
+    const result = await call({
+      op: "archive",
+      connection,
+      sessionId,
+      requestId: randomUUID(),
+      archived,
+      ...(entry.nativeId !== undefined && { nativeId: entry.nativeId }),
+    });
+    const read = latestCatalogRead + 1;
+    await refreshCatalog(connection);
+    if (read !== latestCatalogRead) await refreshCatalog(connection);
+    const current = useWagent.getState();
+    if (
+      current.connection !== connection ||
+      !current.catalog ||
+      current.error ||
+      (result.type !== "archiveUpdated" &&
+        !(result.type === "error" && result.code === "unavailable"))
+    )
+      return false;
+    const updated = archiveEntry(current.catalog, sessionId, archived);
+    if (!updated || updated.nativeId !== nativeId) return false;
+    if (!archived) organizeWagent(ref, { type: "restore" });
+    return true;
+  } finally {
+    archiving.delete(key);
+  }
+}
+
 let latestCatalogRead = 0;
 export async function refreshCatalog(connection: string) {
   if (useWagent.getState().connection !== connection) return;

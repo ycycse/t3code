@@ -1,4 +1,4 @@
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useClientSettings, useClientSettingsHydrated } from "../../hooks/useSettings";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { openWagentMenu } from "./actions";
@@ -12,6 +12,7 @@ import {
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
+  ArchiveIcon,
   BookOpenIcon,
   MessageSquareDashed,
   TriangleAlert,
@@ -395,6 +396,7 @@ function Header({
   const connection = useWagent((s) => s.connection);
   const origin = useWagent((s) => s.origin);
   const alias = useWagent((s) => (row ? s.marks.get(row.thread.id)?.alias : undefined));
+  const navigate = useNavigate();
   const [webError, setWebError] = useState<Problem | null>(null);
   const ref = row && scopeThreadRef(row.thread.environmentId, row.thread.id);
   return (
@@ -459,6 +461,10 @@ function Header({
                     <T>Open file reader</T>
                   </MenuItem>
                 )}
+                <MenuItem onClick={() => void navigate({ to: "/settings/archived" })}>
+                  <ArchiveIcon />
+                  <T>Archived threads</T>
+                </MenuItem>
                 <MenuItem onClick={onNew}>
                   <Plus />
                   <T>New WAgent session</T>

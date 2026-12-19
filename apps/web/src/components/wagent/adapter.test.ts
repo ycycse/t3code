@@ -222,3 +222,25 @@ it("keeps workgroup identity and server ordering when several groups share a dir
     projectCatalog("other", { projects }).rows.find((r) => r.thread.id === "a")?.project.id,
   ).toBe(catalog.projects[1]?.project.id);
 });
+
+it("separates archived sessions without leaving empty projects in the active sidebar", () => {
+  const archived = {
+    id: "old",
+    archived: true,
+    title: "Retired",
+    wagentNativeSessionId: "native",
+    wagentWorkspace: "Lab",
+  };
+  const {
+    projects,
+    rows,
+    archived: archive,
+  } = projectCatalog("session", {
+    projects: [{ id: "repo", name: "Example", path: "/repo", sessions: [archived] }],
+  });
+  expect(projects).toEqual([]);
+  expect(rows).toEqual([]);
+  expect(archive).toEqual([
+    { id: "old", nativeId: "native", title: "Retired", project: "Lab / Example" },
+  ]);
+});

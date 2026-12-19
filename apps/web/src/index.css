@@ -2868,3 +2868,16 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Only a local terminal-card drag sets these hints. */
+[data-terminal-over="inside"] {
+  background: var(--sidebar-row-hover);
+  border-radius: var(--control-radius);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+[data-terminal-over="before"] {
+  box-shadow: 0 -2px var(--primary);
+}
+[data-terminal-over="after"] {
+  box-shadow: 0 2px var(--primary);
+}

@@ -1,3 +1,7 @@
+import { DndContext, PointerSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
+import { SortableContext, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { type ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -118,6 +122,32 @@ function ActiveWorkspace({
   );
 }
 
+function SortableTab({
+  id,
+  selected,
+  children,
+}: {
+  id: string;
+  selected: boolean;
+  children: ReactNode;
+}) {
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      {...listeners}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        "flex shrink-0 items-center rounded-md pr-0.5",
+        selected ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50",
+        isDragging && "relative z-10 bg-accent shadow-sm",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 function WorkspaceTabs({
   environmentId,
   config,
@@ -134,6 +164,7 @@ function WorkspaceTabs({
     false,
     Schema.Boolean,
   );
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const { tabs, current, open, select, closeTab, endTmux, refreshTmux } = workspace;
   // Restoring a tab after a restart must never recreate a session ended elsewhere.
   const [launchId, setLaunchId] = useState<string>();
@@ -148,54 +179,60 @@ function WorkspaceTabs({
       {current && (
         <div className="flex items-center gap-1 px-3 pb-1">
           <div className="flex min-w-0 gap-1 overflow-x-auto py-0.5">
-            {tabs.map((tab) => {
-              const selected = tab.id === current.id;
-              const label = tab.tmux ? gt`Detach from tmux` : gt`Close terminal`;
-              return (
-                <div
-                  key={tab.id}
-                  className={cn(
-                    "flex shrink-0 items-center rounded-md pr-0.5",
-                    selected
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:bg-accent/50",
-                  )}
-                >
-                  <button
-                    type="button"
-                    aria-label={tab.label}
-                    aria-pressed={selected}
-                    className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    onClick={() => {
-                      select(tab.id);
-                      setAdding(false);
-                    }}
-                  >
-                    {tab.tmux ? (
-                      <SquareTerminalIcon aria-hidden className="size-3.5" />
-                    ) : (
-                      <TerminalIcon aria-hidden className="size-3.5" />
-                    )}
-                    <span className={cn("max-w-44 truncate", selected && "font-medium")}>
-                      {tab.tmux ?? tab.label}
-                    </span>
-                  </button>
-                  <SharedTooltipTrigger
-                    label={label}
-                    render={
-                      <Button
-                        variant="ghost-muted"
-                        size="icon-xs"
-                        aria-label={label}
-                        onClick={() => void closeTab(tab)}
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={({ active, over }) => {
+                if (over && active.id !== over.id)
+                  workspace.reorderTab(String(active.id), String(over.id));
+              }}
+            >
+              <SortableContext
+                items={tabs.map((t) => t.id)}
+                strategy={horizontalListSortingStrategy}
+              >
+                {tabs.map((tab) => {
+                  const selected = tab.id === current.id;
+                  const label = tab.tmux ? gt`Detach from tmux` : gt`Close terminal`;
+                  return (
+                    <SortableTab key={tab.id} id={tab.id} selected={selected}>
+                      <button
+                        type="button"
+                        aria-label={tab.label}
+                        aria-pressed={selected}
+                        className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        onClick={() => {
+                          select(tab.id);
+                          setAdding(false);
+                        }}
                       >
-                        <XIcon />
-                      </Button>
-                    }
-                  />
-                </div>
-              );
-            })}
+                        {tab.tmux ? (
+                          <SquareTerminalIcon aria-hidden className="size-3.5" />
+                        ) : (
+                          <TerminalIcon aria-hidden className="size-3.5" />
+                        )}
+                        <span className={cn("max-w-44 truncate", selected && "font-medium")}>
+                          {tab.tmux ?? tab.label}
+                        </span>
+                      </button>
+                      <SharedTooltipTrigger
+                        label={label}
+                        render={
+                          <Button
+                            variant="ghost-muted"
+                            size="icon-xs"
+                            aria-label={label}
+                            onClick={() => void closeTab(tab)}
+                          >
+                            <XIcon />
+                          </Button>
+                        }
+                      />
+                    </SortableTab>
+                  );
+                })}
+              </SortableContext>
+            </DndContext>
           </div>
           <SharedTooltipTrigger
             label={gt`New terminal`}

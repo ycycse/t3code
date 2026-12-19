@@ -102,6 +102,7 @@ function threadFor(project: EnvironmentProject, session: Session) {
   });
   return {
     ...thread,
+    nativeId: session.wagentNativeSessionId,
     wagentBtwAttention: session.wagentBtwAttention,
     wagentRuntime: session.wagentRuntime,
     unread: session.wagentUnread ?? false,
@@ -118,10 +119,30 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
       ?.filter((group) => !group.nodeId || group.nodeId === "wagent-local")
       .map((group, index) => [group.id, { name: group.name, index }]),
   );
+  const archived: {
+    id: string;
+    title: string;
+    project: string;
+    nativeId: string | null | undefined;
+  }[] = [];
   const projects = catalog.projects
     .flatMap((source) => {
       const partitions = new Map<string, Session[]>();
       for (const session of source.sessions) {
+        if (session.archived) {
+          archived.push({
+            id: session.id,
+            title: session.title || session.id,
+            project: [
+              groups.get(session.wagentWorkspaceId ?? "")?.name || session.wagentWorkspace,
+              source.name || source.path,
+            ]
+              .filter(Boolean)
+              .join(" / "),
+            nativeId: session.wagentNativeSessionId,
+          });
+          continue;
+        }
         const key = session.wagentWorkspaceId
           ? "id:" + session.wagentWorkspaceId
           : session.wagentWorkspace
@@ -172,6 +193,7 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
     .sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt));
   return {
     environmentId,
+    archived,
     projects,
     rows,
     label: origin ? new URL(origin).host : fallback.displayName,

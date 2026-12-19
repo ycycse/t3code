@@ -172,6 +172,11 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
   ]);
   vi.mocked(useQuietThreadShells).mockReturnValue([
     { ...threadShell(local.id, 1), title: "lab chat" },
+    ...[2, 3].map((n) => ({
+      ...threadShell(local.id, n),
+      title: "Grouped " + n,
+      group: { id: "test-lab", name: "Training group" },
+    })),
   ]);
   // A collapsed section from an older build must not strand workspaces after the header is removed.
   const collapsedKey = "sidebar.tmux.expanded";
@@ -240,6 +245,50 @@ it("selects a tmux search result by keyboard, reuses its tab and skips a pending
     expect(titleBox.left).toBeCloseTo(agentTitle.left, 0);
     expect(titleBox.top - cardBox.top).toBeCloseTo(agentTitle.top - agentBox.top, 0);
   }
+  const placementKey = "sidebar.terminals." + environmentId + ".flat";
+  stack.defer(() => localStorage.removeItem(placementKey));
+  const drop = async (source: Element, target: Element, after: boolean) => {
+    const dataTransfer = new DataTransfer();
+    const bounds = target.getBoundingClientRect();
+    const event = (name: string) =>
+      new DragEvent(name, {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+        clientY: after ? bounds.bottom - 2 : bounds.top + 2,
+      });
+    await act(async () => {
+      source.dispatchEvent(event("dragstart"));
+      target.dispatchEvent(event("dragover"));
+      target.dispatchEvent(event("drop"));
+    });
+  };
+  expect(legacy.element().getAttribute("draggable")).toBe("true");
+  await drop(legacy.element(), agent.element(), true);
+  const comesBefore = (a: Element, b: Element) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(comesBefore(agent.element(), legacy.element())).toBe(true);
+  await drop(card.element(), legacy.element(), false);
+  expect(comesBefore(agent.element(), card.element())).toBe(true);
+  expect(comesBefore(card.element(), legacy.element())).toBe(true);
+  const group = screen.getByText("Training group", { exact: true });
+  const collapsedGroups = "t3code:sidebar:collapsed-groups";
+  const previousGroups = localStorage.getItem(collapsedGroups);
+  stack.defer(() =>
+    previousGroups === null
+      ? localStorage.removeItem(collapsedGroups)
+      : localStorage.setItem(collapsedGroups, previousGroups),
+  );
+  await userEvent.click(group);
+  await drop(legacy.element(), group.element(), true);
+  await expect.element(legacy).toBeVisible();
+  expect(comesBefore(group.element(), legacy.element())).toBe(true);
+  await userEvent.click(group);
+  await expect.element(legacy).not.toBeInTheDocument();
+  await userEvent.click(group);
+  await drop(legacy.element(), unassigned.element(), false);
+  expect(comesBefore(legacy.element(), unassigned.element())).toBe(true);
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ active: id, tabs: [{ id }] });
   await userEvent.click(screen.getByRole("button", { name: "New terminal workspace" }));
   const dialog = page.getByRole("dialog");
   await userEvent.fill(dialog.getByRole("textbox"), "Evaluation");

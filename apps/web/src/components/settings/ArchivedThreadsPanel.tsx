@@ -1,3 +1,7 @@
+import { ThreadId } from "@t3tools/contracts";
+import { useClientSettings } from "../../hooks/useSettings";
+import { setWagentArchived, useWagent } from "../wagent/store";
+import { WagentSourceIcon } from "../wagent/WagentIcon";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -318,9 +322,67 @@ export function ArchivedThreadsPanel() {
     );
   };
 
-  const empty = archivedGroups.length === 0 && !isLoadingArchive && !archiveError;
+  const wagentEnabled = useClientSettings((s) => s.wagentEnabled);
+  const remote = useWagent((s) =>
+    wagentEnabled && scope.kind === "all" && s.catalog?.archived.length ? s.catalog : null,
+  );
+  const empty = !remote && archivedGroups.length === 0 && !isLoadingArchive && !archiveError;
   return (
     <SettingsPageContainer className={empty ? "min-h-full" : ""}>
+      {remote && (
+        <SettingsSection title={"WAgent · " + remote.label} icon={<WagentSourceIcon />}>
+          {Array.from(
+            { length: Math.ceil(remote.archived.length / ARCHIVED_ROW_CHUNK_SIZE) },
+            (_, index) => {
+              const start = index * ARCHIVED_ROW_CHUNK_SIZE;
+              return (
+                <ArchivedThreadChunk
+                  key={start}
+                  rowCount={Math.min(ARCHIVED_ROW_CHUNK_SIZE, remote.archived.length - start)}
+                  initiallyMounted={index === 0}
+                  renderRows={() =>
+                    remote.archived.slice(start, start + ARCHIVED_ROW_CHUNK_SIZE).map((row) => {
+                      const ref = scopeThreadRef(remote.environmentId, ThreadId.make(row.id));
+                      const key = scopedThreadKey(ref);
+                      return (
+                        <SettingsRow
+                          key={key}
+                          title={row.title}
+                          description={row.project}
+                          control={
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              aria-label={m(ARCHIVE_ACTIONS[0].threadLabel({ title: row.title }))}
+                              disabled={pendingKeys.has(key)}
+                              onClick={async () => {
+                                if (pendingActionsRef.current.has(key)) return;
+                                pendingActionsRef.current.add(key);
+                                setPendingKeys(new Set(pendingActionsRef.current));
+                                const ok = await setWagentArchived(ref, false, row.nativeId);
+                                pendingActionsRef.current.delete(key);
+                                setPendingKeys(new Set(pendingActionsRef.current));
+                                if (!ok)
+                                  toastManager.add({
+                                    type: "error",
+                                    title: m(ARCHIVE_ACTIONS[0].failureTitle),
+                                  });
+                              }}
+                            >
+                              <ArchiveX />
+                              {m(ARCHIVE_ACTIONS[0].label)}
+                            </Button>
+                          }
+                        />
+                      );
+                    })
+                  }
+                />
+              );
+            },
+          )}
+        </SettingsSection>
+      )}
       {empty ? (
         <SettingsSection
           id={searchableSetting("archive").id}
@@ -348,7 +410,7 @@ export function ArchivedThreadsPanel() {
             </PageEmptyTiles>
           </PageEmptyState>
         </SettingsSection>
-      ) : archivedGroups.length === 0 ? (
+      ) : archivedGroups.length === 0 && (archiveError || isLoadingArchive) ? (
         <SettingsSection
           id={isLoadingArchive ? undefined : searchableSetting("archive").id}
           title={searchableSetting("archive").title}

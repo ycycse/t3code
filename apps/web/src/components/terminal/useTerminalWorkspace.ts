@@ -1,3 +1,4 @@
+import { arrayMove } from "@dnd-kit/sortable";
 import { useAtomRefresh } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -238,6 +239,14 @@ export function useTerminalWorkspace(
     sessions,
     groups,
     group,
+    reorderTab: (id: string, over: string) =>
+      save((g) => {
+        const from = g.tabs.findIndex((t) => t.id === id);
+        const to = g.tabs.findIndex((t) => t.id === over);
+        return from < 0 || to < 0 || from === to
+          ? g
+          : { ...g, tabs: arrayMove([...g.tabs], from, to) };
+      }),
     switchGroup,
     nameGroup,
     removeEmptyGroup,

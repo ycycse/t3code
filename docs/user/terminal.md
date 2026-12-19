@@ -14,6 +14,8 @@ Choose **New terminal workspace** next to the sidebar search field to create a n
 
 Clear the project filter to see terminal cards alongside chats. Each workspace card returns to its last selected tab. Hover over the card and choose the pencil to rename the workspace. Sessions on the primary host’s default tmux socket that have no tab yet appear as individual cards, including sessions started outside the app. Choose one to attach it to the current workspace. If the active pane is inside a project, the card shows the project icon and name followed by a small terminal icon. For nested projects, the closest enclosing project wins. Search by session or project name, then use the arrow keys and Enter to open a result.
 
+Drag a terminal card to the upper or lower half of a conversation to insert it before or after that row. Drop on a thread group, project or folder heading to place it inside. Drag back to the top of the list to move it out. Flat and project views remember their positions independently on this device. Drag tabs horizontally to reorder them within a workspace. Moving a card or tab keeps the same terminal connection.
+
 **Attached** means at least one client is connected. **Detached** sessions keep running and stay in the sidebar. The list refreshes while you use the app and drops ended sessions. SSH sessions on other machines and custom tmux sockets have separate lists.
 
 To stop a session, choose **End tmux session** at the bottom right of the terminal, or hover over an individual session card and choose the trash icon. Check the session name and confirm. This closes all its windows for everyone connected. Running jobs can stop and unsaved work can be lost. To keep jobs running, use the **×** on the tab to detach instead.

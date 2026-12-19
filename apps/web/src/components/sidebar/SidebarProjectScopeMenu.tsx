@@ -79,6 +79,7 @@ export interface SidebarProjectScopeMenuProps {
   readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
   readonly onToggleProjectScopeKey: (key: string) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
+  readonly onOrganizeProjects: () => void;
   readonly onOpenAddProject: () => void;
 }
 
@@ -98,6 +99,7 @@ export function SidebarProjectScopeMenu({
   onToggleProjectScopeKey,
   onOpenProjectSettings,
   onOpenAddProject,
+  onOrganizeProjects,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
   const folders = useClientSettings((s) => s.boringSidebarEnabled);
@@ -457,6 +459,17 @@ export function SidebarProjectScopeMenu({
             onCheckedChange={(value) => void updateClientSettings({ boringSidebarEnabled: value })}
           />
         </label>
+        <button
+          type="button"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={() => {
+            dispatchMenu({ type: "open-changed", open: false });
+            onOrganizeProjects();
+          }}
+        >
+          <FolderPlusIcon className="size-4" />
+          <T>Organize projects</T>
+        </button>
       </ComboboxPopup>
     </Combobox>
   );

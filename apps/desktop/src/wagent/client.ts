@@ -261,16 +261,55 @@ async function explore(
 
 async function catalog(client: Connection): Promise<WagentCatalog> {
   const response = await request(client, "/api/catalog");
-  const { projects, ...catalog } = decodeCatalog(await response.json());
-  return {
-    ...catalog,
-    projects: projects
-      .map((project) => ({
-        ...project,
-        sessions: project.sessions.filter((session) => !session.archived),
-      }))
-      .filter((project) => project.sessions.length),
-  };
+  return decodeCatalog(await response.json());
+}
+
+const metadata = Schema.Struct({
+  sessionId: Schema.String,
+  nativeSessionId: Schema.NullOr(Schema.String),
+  archived: Schema.Boolean,
+  revision: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+});
+const decodeMetadata = Schema.decodeUnknownSync(metadata);
+const decodeMetadataUpdate = Schema.decodeUnknownSync(
+  Schema.Struct({
+    requestId: Schema.String,
+    sessionId: Schema.String,
+    status: Schema.Literal("updated"),
+    metadata,
+  }),
+);
+
+async function setArchived(
+  client: Connection,
+  input: Extract<WagentRequest, { op: "archive" }>,
+): Promise<WagentResponse> {
+  const { sessionId, nativeId, archived, requestId } = input;
+  if (sessionId.startsWith("btw:")) throw requestFailed("invalid");
+  const path = sessionsPath + "/" + encodeURIComponent(sessionId) + "/metadata";
+  const current = decodeMetadata(await (await request(client, path)).json());
+  if (
+    current.sessionId !== sessionId ||
+    (nativeId !== undefined && current.nativeSessionId !== nativeId)
+  )
+    throw requestFailed("conflict");
+  if (current.archived !== archived) {
+    const response = await request(client, path, {
+      requestId,
+      expectedRevision: current.revision,
+      patch: { archived },
+    });
+    const update = decodeMetadataUpdate(await response.json());
+    if (
+      update.requestId !== requestId ||
+      update.sessionId !== sessionId ||
+      update.metadata.sessionId !== sessionId ||
+      update.metadata.nativeSessionId !== current.nativeSessionId ||
+      update.metadata.archived !== archived
+    )
+      throw requestFailed("invalid");
+  }
+  return { type: "archiveUpdated" };
 }
 
 const sessionPath = (id: string) => "/api/nodes/wagent-local/sessions/" + encodeURIComponent(id);
@@ -705,6 +744,7 @@ export function createWagentClient(
         return { type: "closed" };
       }
       if (input.op === "catalog") return { type: "catalog", catalog: await catalog(client) };
+      if (input.op === "archive") return await setArchived(client, input);
       if (input.op === "openWeb") {
         if (!openWeb) throw requestFailed("unavailable");
         await openWeb(client, input.sessionId);

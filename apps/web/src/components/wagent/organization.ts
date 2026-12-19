@@ -74,7 +74,7 @@ export type WagentAction =
   | { type: "reorderActive"; orderKey: string }
   | { type: "snooze"; until: string }
   | { type: "rename"; title: string }
-  | { type: "settle" | "unsettle" | "unpin" | "wake" | "read" | "unread" | "sent" };
+  | { type: "settle" | "unsettle" | "unpin" | "wake" | "restore" | "read" | "unread" | "sent" };
 
 export function changeMark(
   thread: RemoteThread,
@@ -113,6 +113,8 @@ export function changeMark(
       return { ...mark, ...resumed };
     case "snooze":
       return { ...mark, snoozedAt: now, snoozedUntil: action.until };
+    case "restore":
+      return { ...mark, ...awake, ...resumed };
     case "wake":
       return { ...mark, ...awake };
     case "rename":

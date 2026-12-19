@@ -244,6 +244,13 @@ export const WagentDirectory = Schema.Struct({
 export const WagentFile = Schema.Struct({ size: byteOffset, version });
 export const WagentRequest = Schema.Union([
   Schema.Struct({
+    op: Schema.Literal("archive"),
+    ...target,
+    requestId,
+    archived: Schema.Boolean,
+    nativeId: Schema.optional(Schema.NullOr(field)),
+  }),
+  Schema.Struct({
     op: Schema.Literal("listFiles"),
     ...explorerTarget,
     cursor: Schema.optional(field),
@@ -387,6 +394,7 @@ export const WagentCatalog = Schema.Struct({
           id: Id,
           title: Schema.String,
           archived: Schema.Boolean,
+          wagentNativeSessionId: Schema.optional(Schema.NullOr(Schema.String)),
           ...sessionInfo,
           wagentWorkspaceId: nullableSetting,
           wagentWorkspace: nullableSetting,
@@ -725,7 +733,7 @@ export const WagentResponse = Schema.Union([
   Schema.Struct({ type: Schema.Literal("queued"), id: field }),
   Schema.Struct({ type: Schema.Literal("history"), history: WagentHistory }),
   Schema.Struct({ type: Schema.Literal("sent"), turnId: Schema.NonEmptyString }),
-  Schema.Struct({ type: Schema.Literals(["changed", "timeout", "closed"]) }),
+  Schema.Struct({ type: Schema.Literals(["changed", "timeout", "closed", "archiveUpdated"]) }),
   Schema.Struct({
     type: Schema.Literal("error"),
     code: WagentErrorCode,

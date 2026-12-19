@@ -12,6 +12,7 @@ import { terminalEnvironment } from "../../state/terminal";
 import { ProjectLabel } from "../ProjectLabel";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { terminalDragType } from "./terminalLayout";
 import { WorkspaceAction } from "./TerminalWorkspaceControls";
 import { currentWorkspaceTab, useTerminalWorkspace } from "./useTerminalWorkspace";
 
@@ -60,6 +61,7 @@ function scrollToOption(node: HTMLLIElement | null) {
 type SearchOption = { id: string; highlight: () => void; scroll: boolean };
 
 function TerminalCard({
+  cardId,
   session,
   label,
   title,
@@ -70,6 +72,7 @@ function TerminalCard({
   search,
   description,
 }: {
+  cardId?: string | undefined;
   session?: TmuxRow | undefined;
   label: string;
   title: string;
@@ -85,6 +88,13 @@ function TerminalCard({
     <button
       type="button"
       id={search?.id}
+      draggable={!!cardId}
+      onDragStart={(event) => {
+        if (cardId) {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData(terminalDragType, cardId);
+        }
+      }}
       role={search ? "option" : undefined}
       aria-selected={search ? active : undefined}
       aria-current={!search && active ? "page" : undefined}
@@ -139,6 +149,8 @@ function TerminalCard({
   );
   return (
     <li
+      data-terminal-id={cardId}
+      data-thread-selection-safe
       role="presentation"
       className="group/terminal relative list-none py-0.5"
       ref={search?.scroll ? scrollToOption : undefined}
@@ -163,12 +175,14 @@ function TerminalCard({
 }
 
 export function TmuxCard({
+  cardId,
   session,
   active,
   onOpen,
   onEnd,
   search,
 }: {
+  cardId?: string;
   session: TmuxRow;
   active: boolean;
   onOpen: (name: string) => void;
@@ -178,6 +192,7 @@ export function TmuxCard({
   const gt = useGT();
   return (
     <TerminalCard
+      cardId={cardId}
       session={session}
       label="tmux"
       title={session.name}
@@ -218,69 +233,85 @@ export function NewTerminalWorkspace({
   return <WorkspaceAction workspace={workspace} onCreateFromSidebar={onOpen} />;
 }
 
+type CardListProps = {
+  sessions: readonly TmuxRow[];
+  onOpen: (name: string) => void;
+  onWorkspace: () => void;
+  children: (cards: ReadonlyMap<string, ReactNode>) => ReactNode;
+};
+
 export function TmuxSidebar({
+  environmentId,
+  ...props
+}: CardListProps & { environmentId: EnvironmentId | null }) {
+  return environmentId ? (
+    <TerminalRows {...props} environmentId={environmentId} />
+  ) : (
+    props.children(new Map())
+  );
+}
+
+function TerminalRows({
   environmentId,
   sessions,
   onOpen,
   onWorkspace,
-}: {
-  environmentId: EnvironmentId;
-  sessions: readonly TmuxRow[];
-  onOpen: (name: string) => void;
-  onWorkspace: () => void;
-}) {
+  children,
+}: CardListProps & { environmentId: EnvironmentId }) {
   const gt = useGT();
   const workspace = useTerminalWorkspace(environmentId, sessions);
   const onTerminal = useLocation({ select: (location) => location.pathname === "/terminal" });
-  if (!workspace.groups.length && !sessions.length) return null;
+  const cards = new Map<string, ReactNode>();
 
   const byName = new Map(sessions.map((session) => [session.name, session]));
   const assigned = new Set(workspace.groups.flatMap((g) => g.tabs.map((tab) => tab.tmux)));
-  return (
-    <section aria-label="tmux" data-thread-selection-safe className="mb-px">
-      <ul className="flex flex-col gap-px">
-        {workspace.groups.map((group) => {
-          const current = currentWorkspaceTab(group);
-          const title = group.name || gt`Terminal workspace`;
-          const labels = group.tabs.map((tab) => tab.tmux ?? tab.label);
-          const tabName = current?.tmux ?? current?.label;
-          const repeat = current?.tmux?.toLowerCase() === title.toLowerCase();
-          return (
-            <TerminalCard
-              key={group.id}
-              session={current?.tmux ? byName.get(current.tmux) : undefined}
-              label={repeat ? "tmux" : (tabName ?? gt`New terminal`)}
-              title={title}
-              description={[title, ...labels].join("\n")}
-              status={
-                labels.length > 1 && (
-                  <>
-                    <Layers2Icon aria-hidden className="size-3.5" />
-                    {labels.length}
-                  </>
-                )
-              }
-              active={onTerminal && group.id === workspace.group.id}
-              onOpen={() => {
-                workspace.switchGroup(group.id);
-                onWorkspace();
-              }}
-              action={<WorkspaceAction workspace={workspace} target={group} />}
-            />
-          );
-        })}
-        {sessions
-          .filter((s) => !assigned.has(s.name))
-          .map((session) => (
-            <TmuxCard
-              key={session.identity ?? session.name}
-              onEnd={workspace.endTmux}
-              session={session}
-              onOpen={onOpen}
-              active={false}
-            />
-          ))}
-      </ul>
-    </section>
-  );
+  for (const group of workspace.groups) {
+    const id = "workspace:" + group.id;
+    const current = currentWorkspaceTab(group);
+    const title = group.name || gt`Terminal workspace`;
+    const labels = group.tabs.map((tab) => tab.tmux ?? tab.label);
+    const tabName = current?.tmux ?? current?.label;
+    const repeat = current?.tmux?.toLowerCase() === title.toLowerCase();
+    cards.set(
+      id,
+      <TerminalCard
+        key={id}
+        cardId={id}
+        session={current?.tmux ? byName.get(current.tmux) : undefined}
+        label={repeat ? "tmux" : (tabName ?? gt`New terminal`)}
+        title={title}
+        description={[title, ...labels].join("\n")}
+        status={
+          labels.length > 1 && (
+            <>
+              <Layers2Icon aria-hidden className="size-3.5" />
+              {labels.length}
+            </>
+          )
+        }
+        active={onTerminal && group.id === workspace.group.id}
+        onOpen={() => {
+          workspace.switchGroup(group.id);
+          onWorkspace();
+        }}
+        action={<WorkspaceAction workspace={workspace} target={group} />}
+      />,
+    );
+  }
+  for (const session of sessions) {
+    if (assigned.has(session.name)) continue;
+    const id = "tmux:" + (session.identity ?? session.name);
+    cards.set(
+      id,
+      <TmuxCard
+        key={id}
+        cardId={id}
+        onEnd={workspace.endTmux}
+        session={session}
+        onOpen={onOpen}
+        active={false}
+      />,
+    );
+  }
+  return children(cards);
 }

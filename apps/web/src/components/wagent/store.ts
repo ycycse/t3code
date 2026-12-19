@@ -7,9 +7,16 @@ import type {
   WagentChange,
   WagentDetail,
   WagentRequest,
+  WagentImage,
   WagentResponse,
 } from "@t3tools/contracts";
-import { wagentCanSend, wagentActions, wagentBtwCommand } from "@t3tools/contracts";
+import {
+  wagentIsCodex,
+  wagentImageLimit,
+  wagentCanSend,
+  wagentActions,
+  wagentBtwCommand,
+} from "@t3tools/contracts";
 import { create } from "zustand";
 import { projectCatalog, type WagentThreads } from "./adapter";
 import {
@@ -28,6 +35,7 @@ export type Problem = Extract<WagentResponse, { type: "error" }>["code"];
 export type TemporaryChat = { parent: WagentBtwTarget; id: string; viewId: string };
 type Draft = {
   text: string;
+  images?: readonly WagentImage[] | undefined;
   requestId?: string;
   command?: string | undefined;
   status?: "sending" | "uncertain";
@@ -71,7 +79,7 @@ let loginVersion = 0;
 
 // The desktop has already closed its connection when the preference write succeeds.
 // Keep drafts in memory for the same account. An interrupted send may have reached the server.
-export function deactivateWagent() {
+export function deactivateWagent(expired = false) {
   ++loginVersion;
   const { drafts, organizationKey, suspendedDrafts } = useWagent.getState();
   const saved = new Map(drafts);
@@ -81,6 +89,7 @@ export function deactivateWagent() {
   }
   useWagent.setState({
     ...empty,
+    ...(expired && { drafts: saved, error: "expired" as const }),
     suspendedDrafts: organizationKey ? { key: organizationKey, drafts: saved } : suspendedDrafts,
   });
 }
@@ -165,7 +174,7 @@ export async function call(input: WagentRequest): Promise<WagentResponse> {
         input.op !== "login" &&
         useWagent.getState().connection === input.connection
       ) {
-        useWagent.setState(({ drafts }) => ({ ...empty, drafts, error: "expired" }));
+        deactivateWagent(true);
       }
       return result;
     }
@@ -350,7 +359,9 @@ export async function sendDraft(
   const draft = state.drafts.get(detail.id);
   const turnId = detail.interaction?.activeTurnId;
   if (
-    !draft?.text.trim() ||
+    !draft ||
+    (!draft.text.trim() && !draft.images?.length) ||
+    (draft.images?.length && (!wagentImageLimit(detail) || (action && !wagentIsCodex(detail)))) ||
     draft.status ||
     state.connection !== connection ||
     !matchesSelection(state, detail) ||
@@ -359,12 +370,13 @@ export async function sendDraft(
     (action ? !turnId || !wagentActions(detail)[action] : !wagentCanSend(detail))
   )
     return;
-  setDraft(detail.id, { text: draft.text, status: "sending" });
+  setDraft(detail.id, { text: draft.text, images: draft.images, status: "sending" });
   const result = await call({
     op: "send",
     connection,
     sessionId: detail.id,
     text: draft.text,
+    ...(draft.images?.length && { attachments: draft.images }),
     clientMessageId: randomUUID(),
     nativeId: detail.wagentNativeSessionId ?? null,
     revision: detail.revision,
@@ -382,6 +394,7 @@ export async function sendDraft(
     const error = result.type === "error" ? result.code : "uncertain";
     setDraft(detail.id, {
       text: draft.text,
+      images: draft.images,
       error,
       ...(error === "uncertain" && { status: "uncertain" }),
     });

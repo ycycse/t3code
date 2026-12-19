@@ -36,7 +36,7 @@ import { useOpenWagent } from "../wagent/WagentSidebar";
 import { WagentIcon } from "../wagent/WagentIcon";
 import { readWagentThread, setDraft, useWagent } from "../wagent/store";
 
-// Companion accepts plain text only. A log can itself contain Markdown fences.
+// A log can itself contain Markdown fences.
 function appendExcerpt(prompt: string, selection: TerminalContextSelection) {
   const longest = selection.text.match(/`+/gu)?.reduce((n, run) => Math.max(n, run.length), 2) ?? 2;
   const fence = "`".repeat(longest + 1);
@@ -60,7 +60,10 @@ export function TerminalQuoteDialog({
   onClose,
 }: { onClose: () => void; children?: ReactNode } & (
   | { selection: TerminalContextSelection; note?: never }
-  | { selection?: never; note: { text: string; linked: (source: Source) => void } }
+  | {
+      selection?: never;
+      note: { linkOnly?: boolean; text: string; linked: (source: Source) => void };
+    }
 )) {
   const gt = useGT();
   const [query, setQuery] = useState("");
@@ -105,12 +108,25 @@ export function TerminalQuoteDialog({
 
   function add({ thread, remote }: (typeof candidates)[number]) {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
+    const source = {
+      ref,
+      remote,
+      title: thread.title,
+      updatedAt: thread.updatedAt,
+      ...(thread.latestRun ? { runId: thread.latestRun.runId } : {}),
+    };
+    if (note?.linkOnly) {
+      note.linked(source);
+      onClose();
+      return;
+    }
     const store = useComposerDraftStore.getState();
     const append = (prompt: string) => [prompt, note?.text].filter(Boolean).join("\n\n");
     if (remote) {
       const draft = useWagent.getState().drafts.get(thread.id);
       if (!readWagentThread(ref) || draft?.status) return;
       setDraft(thread.id, {
+        images: draft?.images,
         text: selection ? appendExcerpt(draft?.text ?? "", selection) : append(draft?.text ?? ""),
       });
       void openWagent(thread.id);
@@ -127,13 +143,7 @@ export function TerminalQuoteDialog({
         ]);
       void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
     }
-    note?.linked({
-      ref,
-      remote,
-      title: thread.title,
-      updatedAt: thread.updatedAt,
-      ...(thread.latestRun ? { runId: thread.latestRun.runId } : {}),
-    });
+    note?.linked(source);
     onClose();
   }
 
@@ -146,11 +156,11 @@ export function TerminalQuoteDialog({
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>
-            <T>Add to chat</T>
-          </DialogTitle>
+          <DialogTitle>{note?.linkOnly ? gt`Link thread` : gt`Add to chat`}</DialogTitle>
           <DialogDescription>
-            {note ? (
+            {note?.linkOnly ? (
+              gt`Choose a thread`
+            ) : note ? (
               <T>Choose a draft. Nothing is sent yet.</T>
             ) : (
               <T>Choose a draft. Only the selected output will be added. Nothing is sent yet.</T>
@@ -158,9 +168,11 @@ export function TerminalQuoteDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <pre className="mb-3 max-h-28 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
-            {selection?.text ?? note?.text}
-          </pre>
+          {!note?.linkOnly && (
+            <pre className="mb-3 max-h-28 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
+              {selection?.text ?? note?.text}
+            </pre>
+          )}
           {children}
           <Command
             mode="none"
@@ -183,7 +195,9 @@ export function TerminalQuoteDialog({
                   <CommandItem
                     key={key}
                     value={key}
-                    disabled={item.remote && Boolean(drafts.get(item.thread.id)?.status)}
+                    disabled={
+                      !note?.linkOnly && item.remote && Boolean(drafts.get(item.thread.id)?.status)
+                    }
                     onClick={() => add(item)}
                   >
                     <PickerRowContent

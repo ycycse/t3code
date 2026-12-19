@@ -1,3 +1,4 @@
+import { GFM, parser } from "@lezer/markdown";
 import type { DraftId } from "../../composerDraftStore";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { randomUUID } from "../../lib/utils";
@@ -23,14 +24,13 @@ export interface Task {
 }
 export interface Note {
   id: string;
-  project: string;
-  projectName?: string;
+  folder?: string;
+  sources?: Source[];
   title: string;
   body: string;
   tasks: Task[];
   source?: Source;
   pinned?: boolean;
-  inbox?: boolean;
   updated: number;
   revision: string;
 }
@@ -53,27 +53,38 @@ export function inFilter(task: Task, filter: Filter, today: string) {
   }
 }
 
-const checkboxMark = /^(\s*[-*+]\s+\[)[ xX](?=\])/u;
-const checkbox = /^(\s*[-*+]\s+\[)([ xX])\]\s*(.*)$/u;
+export const noteParser = parser.configure(GFM);
+const checkboxMark = /(\[)[ xX](?=\])/u;
+
+// Use the preview's GFM grammar so list examples in indented or fenced code never become tasks.
+function taskRows(body: string) {
+  const rows: Pick<Task, "line" | "text" | "done">[] = [];
+  if (!body.includes("[")) return rows;
+  let line = 0;
+  let start = 0;
+  noteParser.parse(body).iterate({
+    enter(node) {
+      if (node.name !== "TaskMarker") return;
+      while (start < node.from) {
+        const end = body.indexOf("\n", start);
+        if (end === -1 || end >= node.from) break;
+        start = end + 1;
+        line++;
+      }
+      const end = body.indexOf("\n", node.to);
+      rows.push({
+        line,
+        text: body.slice(node.to, end === -1 ? undefined : end).trim(),
+        done: body[node.from + 1] !== " ",
+      });
+    },
+  });
+  return rows;
+}
 
 // Keep the Markdown authoritative, and keep deadlines attached to tasks when lines move.
 export function editBody(note: Note, body: string): Note {
-  const rows: Pick<Task, "line" | "text" | "done">[] = [];
-  let fence = "";
-  for (const [line, value] of body.split("\n").entries()) {
-    const marker = /^\s*(`{3,}|~{3,})/u.exec(value)?.[1];
-    if (fence) {
-      if (marker?.startsWith(fence) && marker === value.trim()) fence = "";
-      continue;
-    }
-    if (marker) {
-      fence = marker;
-      continue;
-    }
-    const match = checkbox.exec(value);
-    const text = match?.[3]?.trim();
-    if (match) rows.push({ line, text: text ?? "", done: match[2] !== " " });
-  }
+  const rows = taskRows(body);
   const byLine = new Map(note.tasks.map((t) => [t.line, t]));
   const matches = rows.map((row) => {
     const same = byLine.get(row.line);

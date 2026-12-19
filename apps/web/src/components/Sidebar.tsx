@@ -4152,7 +4152,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             {...(external && {
                               detached: true,
                               unreadOverride: remoteUnread.get(thread.id) ?? false,
-                              sourceIcon: <WagentSourceIcon />,
+                              sourceIcon: !folderRow && <WagentSourceIcon />,
                               directoryName: folderRow
                                 ? remoteProjects.get(thread.projectId)?.name
                                 : undefined,

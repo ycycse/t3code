@@ -22,6 +22,7 @@ import {
   setServerExposureMode,
   setTailscaleServeEnabled,
 } from "./methods/serverExposure.ts";
+import { noteFile } from "./methods/noteFile.ts";
 import { initializeWagent, wagent } from "./methods/wagent.ts";
 import {
   bootstrapSshBearerSession,
@@ -150,6 +151,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
 
   yield* initializeWagent;
   yield* ipc.handle(wagent);
+  yield* ipc.handle(noteFile);
   yield* ipc.handle(discoverSshHosts);
   yield* ipc.handle(resolveSshHost);
   yield* ipc.handle(ensureSshEnvironment);

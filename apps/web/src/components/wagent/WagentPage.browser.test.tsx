@@ -23,6 +23,25 @@ import {
   useWagent,
 } from "./store";
 
+function clipboardImage() {
+  const data = new DataTransfer();
+  data.items.add(
+    new File(
+      [
+        Uint8Array.from(
+          atob(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+          ),
+          (c) => c.charCodeAt(0),
+        ),
+      ],
+      "clip.png",
+      { type: "image/png" },
+    ),
+  );
+  return data;
+}
+
 function desktop(
   wagent: (input: WagentRequest) => Promise<WagentResponse>,
   showContextMenu?: (items: { id: string }[]) => Promise<string | null>,
@@ -165,7 +184,29 @@ it("keeps an uncertain send on the original session when switching conversations
   await userEvent.unhover(mark);
   const header = screen.container.querySelector("[data-chat-header]")!;
   await expectWillMark(header);
-  expect(header.querySelector('[data-slot="project-monogram"]')?.textContent).toBe("PT");
+  const projectLabel = header.querySelector<HTMLElement>('[data-slot="project-monogram"]')!;
+  expect(projectLabel.textContent).toBe("PT");
+  // A side-by-side notebook constrains just the chat, without changing the viewport.
+  const canvas = screen.container.querySelector<HTMLElement>("[data-chat-canvas]")!;
+  canvas.style.maxWidth = "352px";
+  await expect.element(projectLabel.closest("li")).not.toBeVisible();
+  await expect
+    .element(header.querySelector<HTMLElement>('li[aria-hidden="true"]'))
+    .not.toBeVisible();
+  const title = header.querySelector("h2")!;
+  await expect.element(title).toBeVisible();
+  expect(title.textContent).toBe("Alpha");
+  expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+  const bounds = canvas.getBoundingClientRect();
+  for (const name of ["Attach images", "Submit message"]) {
+    const control = screen.getByRole("button", { name, exact: true });
+    await expect.element(control).toBeVisible();
+    const rect = control.element().getBoundingClientRect();
+    expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+    expect(rect.right).toBeLessThanOrEqual(bounds.right);
+  }
+  canvas.style.removeProperty("max-width");
+  await expect.element(projectLabel).toBeVisible();
   const search = screen.getByRole("combobox", { name: "Search threads" });
   await search.fill("Beta");
   const result = screen.getByRole("option", { name: /^Beta/ });
@@ -176,6 +217,21 @@ it("keeps an uncertain send on the original session when switching conversations
   await userEvent.click(screen.getByRole("button", { name: /^Alpha/ }));
   await expect.element(screen.getByText("Reply for Alpha")).toBeInTheDocument();
   await editor.click();
+  const data = clipboardImage();
+  editor
+    .element()
+    .dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  await expect.element(screen.getByRole("img", { name: "clip.png" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Submit message" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Remove image" }));
+  await expect.element(screen.getByRole("button", { name: "Submit message" })).toBeDisabled();
+  editor
+    .element()
+    .dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+  await expect.element(screen.getByRole("img", { name: "clip.png" })).toBeVisible();
+  await editor.click();
   await userEvent.keyboard("first");
   await userEvent.keyboard("{Enter}{Enter}");
   await expect.poll(() => useWagent.getState().drafts.get("Alpha")?.status).toBe("sending");
@@ -184,6 +240,7 @@ it("keeps an uncertain send on the original session when switching conversations
   expect(cancellations).toBeGreaterThan(beforeSwitch);
   await expect.element(screen.getByText("Reply for Beta")).toBeInTheDocument();
   await editor.click();
+  await expect.element(screen.getByRole("img", { name: "clip.png" })).not.toBeInTheDocument();
   await userEvent.keyboard("second");
   await act(async () => {
     receipt.resolve({ type: "error", code: "uncertain" });
@@ -202,7 +259,17 @@ it("keeps an uncertain send on the original session when switching conversations
   await expect.element(send).toBeDisabled();
   await open("I reviewed the conversation");
   await expect.element(send).toBeEnabled();
-  expect(sends).toMatchObject([{ op: "send", sessionId: "Alpha", text: "first" }]);
+  await expect.element(screen.getByRole("img", { name: "clip.png" })).toBeVisible();
+  expect(sends).toMatchObject([
+    {
+      op: "send",
+      sessionId: "Alpha",
+      text: "first",
+      attachments: [
+        { name: "clip.png", mimeType: "image/png", dataBase64: expect.stringMatching(/^iVBOR/u) },
+      ],
+    },
+  ]);
 });
 
 it.each(["rejected", "uncertain"] as const)(
@@ -471,7 +538,11 @@ it("sends once from the native composer and follows the shared turn until it com
                   currentStep: { commentary: progress, command: null },
                 }),
                 timeline: [
-                  { kind: "user", id: "u", message: { text: "Check results" } },
+                  {
+                    kind: "user",
+                    id: "u",
+                    message: { text: "", attachments: [{ type: "image", name: "clip.png" }] },
+                  },
                   ...(finished
                     ? [
                         {
@@ -510,12 +581,28 @@ it("sends once from the native composer and follows the shared turn until it com
   const editor = screen.getByRole("textbox", { name: "Message" });
   const send = screen.getByRole("button", { name: "Submit message" });
   await editor.click();
-  await userEvent.keyboard("Check results");
+  await userEvent.keyboard("caption");
+  const input = screen.container.querySelector<HTMLInputElement>('form input[type="file"]')!;
+  const bad = new DataTransfer();
+  bad.items.add(new File(["text"], "not-an-image.txt", { type: "text/plain" }));
+  input.files = bad.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  await expect
+    .poll(() => screen.container.querySelector('[role="alert"]')?.textContent)
+    .toContain("PNG, JPEG, GIF");
+  await expect.element(send).toBeDisabled();
+  await userEvent.keyboard("{Backspace>7/}");
+  input.files = clipboardImage().files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  await expect.element(screen.getByRole("img", { name: "clip.png" })).toBeVisible();
   const row = screen.getByRole("button", { name: /^Remote session/ });
   await userEvent.hover(row);
   await userEvent.click(row.getByRole("button", { name: "Settle thread" }));
   expect(!!useWagent.getState().marks.get("A")?.settledAt).toBe(true);
   await userEvent.click(send);
+  await expect.element(screen.getByRole("img", { name: "clip.png" })).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/📎 clip.png/u)).toBeVisible();
+  expect(useWagent.getState().drafts.get("A")?.images).toBeUndefined();
   const label = screen.getByText(progress);
   const toggle = screen.getByRole("button", { name: progress });
   await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
@@ -535,7 +622,20 @@ it("sends once from the native composer and follows the shared turn until it com
   await userEvent.keyboard("Next draft{Enter}");
   await expect.element(send).toBeDisabled();
   expect(sends).toMatchObject([
-    { sessionId: "A", text: "Check results", revision: "1", generation: "g" },
+    {
+      sessionId: "A",
+      text: "",
+      attachments: [
+        {
+          mimeType: "image/png",
+          name: "clip.png",
+          dataBase64:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+        },
+      ],
+      revision: "1",
+      generation: "g",
+    },
   ]);
   expect(watching).toBe(true);
   await act(async () => {
@@ -611,7 +711,9 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
   expect(folder.querySelector(".lucide-chevron-down")!.getBoundingClientRect().right).toBeLessThan(
     folderName.element().getBoundingClientRect().left,
   );
-  await expectWillMark(alpha.element());
+  expect(
+    alpha.element().querySelector('img[src*="will-symbol"],[data-slot="project-monogram"]'),
+  ).toBeNull();
   const directory = alpha.getByText("Sample", { exact: true });
   await expect.element(directory).toBeVisible();
   const childTitle = alpha.getByText("Alpha", { exact: true });
@@ -1083,7 +1185,8 @@ it("changes a running model with compatible effort, preserves text and opens the
   await expect.element(button.getByText("large")).toBeVisible();
   await expect.element(button.getByText("max")).toBeVisible();
   expect(useWagent.getState().drafts.get(session.id)?.text).toBe("keep this");
-  await userEvent.click(screen.getByRole("button", { name: "Open WAgent Web" }));
+  await userEvent.click(screen.getByRole("button", { name: "WAgent", exact: true }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Open WAgent Web" }));
   expect(writes).toMatchObject([
     {
       op: "control",
@@ -1976,4 +2079,28 @@ it("confirms archive state from the same remote session even when the write repl
   failRead = true;
   expect(await setWagentArchived(ref, true, "native")).toBe(false);
   expect(writes).toBe(3);
+});
+
+it("recovers interrupted image drafts after expiry for the same account only", async () => {
+  using _bridge = desktop(async () => ({ type: "error", code: "expired" }));
+  const login = {
+    type: "connected",
+    connection: "before",
+    origin: "https://one.test",
+    catalog: { projects: [] },
+  } as const;
+  const images = [{ name: "snap.png", mimeType: "image/png", dataBase64: "c25hcA==" }] as const;
+  await connectWagent(login, "reader");
+  setDraft("remote", { text: "", images, status: "sending" });
+  await refreshCatalog("before");
+  expect(useWagent.getState().connection).toBeNull();
+  await connectWagent({ ...login, connection: "after" }, "reader");
+  expect(useWagent.getState().drafts.get("remote")).toMatchObject({
+    text: "",
+    images,
+    status: "uncertain",
+  });
+  await refreshCatalog("after");
+  await connectWagent({ ...login, connection: "other" }, "other-reader");
+  expect(useWagent.getState().drafts.size).toBe(0);
 });

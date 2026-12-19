@@ -1,3 +1,4 @@
+import { readNote, writeNote } from "./files";
 import { create } from "zustand";
 import { randomUUID } from "../../lib/utils";
 import { excerpt, type Note, type Source } from "./model";
@@ -9,7 +10,10 @@ interface Notebook {
   ready: boolean;
   pending: number;
   error: boolean;
-  capture: string | null;
+  capture: { text: string; fromThread: boolean } | null;
+  folder: string;
+  line: number | null;
+  fileError: boolean;
   expanded: boolean;
 }
 
@@ -21,6 +25,9 @@ export const useNotebook = create<Notebook>(() => ({
   pending: 0,
   error: false,
   capture: null,
+  folder: "",
+  line: null,
+  fileError: false,
   expanded: false,
 }));
 
@@ -41,11 +48,58 @@ export function loadNotes() {
       database = request.result;
       const read = database.transaction("notes").objectStore("notes").getAll();
       read.onerror = failed;
-      read.onsuccess = () => useNotebook.setState({ notes: read.result, ready: true });
+      read.onsuccess = () => void initialize(read.result);
     };
   } catch {
     failed();
   }
+}
+
+function fileFailed() {
+  useNotebook.setState({ fileError: true });
+}
+
+async function initialize(original: Note[]) {
+  const notes = await Promise.all(
+    original.map(async (n) => {
+      try {
+        return await readNote(n);
+      } catch {
+        unsynced.add(n.id);
+        fileFailed();
+        return n;
+      }
+    }),
+  );
+  useNotebook.setState({ notes, ready: true });
+  for (const [index, note] of notes.entries()) {
+    if (note !== original[index]) changeNote(note.id, (n) => ({ ...n }));
+    else if (window.desktopBridge?.noteFile) syncFile(note);
+  }
+}
+
+const unsynced = new Set<string>();
+const files = new Map<string, Promise<void>>();
+function syncFile(note: Note, remove = false) {
+  if (!window.desktopBridge?.noteFile || unsynced.has(note.id)) return;
+  const next = (files.get(note.id) ?? Promise.resolve())
+    .then(async () => {
+      // Coalesce keystrokes waiting behind an earlier write.
+      if (
+        !remove &&
+        useNotebook.getState().notes.find((n) => n.id === note.id)?.revision !== note.revision
+      )
+        return;
+      await writeNote(note, remove);
+    })
+    .catch(() => {
+      unsynced.add(note.id);
+      fileFailed();
+    });
+  files.set(note.id, next);
+  void next.then(() => {
+    if (files.get(note.id) === next) files.delete(note.id);
+  });
 }
 
 // One transaction per edited note. A stale second window must not overwrite newer text.
@@ -54,12 +108,14 @@ function persist(note: Note, previous?: string, remove = false) {
   useNotebook.setState((s) => ({ pending: s.pending + 1 }));
   try {
     const tx = database.transaction("notes", "readwrite");
-    tx.oncomplete = () =>
+    tx.oncomplete = () => {
+      syncFile(note, remove);
       useNotebook.setState((s) => ({
         pending: s.pending - 1,
         ...(remove && { notes: s.notes.filter((n) => n.id !== note.id) }),
         ...(remove && s.selected === note.id && { selected: null, page: "list" as const }),
       }));
+    };
     tx.onabort = () => useNotebook.setState((s) => ({ pending: s.pending - 1, error: true }));
     const store = tx.objectStore("notes");
     const read = store.get(note.id);
@@ -76,17 +132,16 @@ function persist(note: Note, previous?: string, remove = false) {
   }
 }
 
-export function createNote(project: string, source?: Source, text = "", projectName = ""): Note {
+export function createNote(folder: string, source?: Source, text = ""): Note {
   const note: Note = {
     id: randomUUID(),
     title: "",
-    project,
-    projectName,
+    folder,
     body: text ? excerpt(text) + "\n\n" : "",
     tasks: [],
     updated: Date.now(),
     revision: randomUUID(),
-    ...(source ? { source } : {}),
+    ...(source ? { sources: [source] } : {}),
   };
   useNotebook.setState((s) => ({ notes: [note, ...s.notes] }));
   persist(note);
@@ -111,9 +166,9 @@ export function deleteNote(id: string) {
   persist(note, note.revision, true);
 }
 
-export function openNotes(text?: string) {
+export function openNotes(text?: string, fromThread = false) {
   const { page, selected } = useNotebook.getState();
-  if (text !== undefined) useNotebook.setState({ page: "editor", capture: text });
+  if (text !== undefined) useNotebook.setState({ page: "editor", capture: { text, fromThread } });
   else
     useNotebook.setState({
       page: page === "closed" ? (selected ? "editor" : "list") : "closed",
@@ -121,6 +176,7 @@ export function openNotes(text?: string) {
     });
 }
 
-export function showNote(selected: string) {
-  useNotebook.setState({ page: "editor", selected, capture: null });
+export function showNote(selected: string, line: number | null = null) {
+  const folder = useNotebook.getState().notes.find((n) => n.id === selected)?.folder ?? "";
+  useNotebook.setState({ page: "editor", selected, capture: null, folder, line });
 }

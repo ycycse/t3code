@@ -1123,7 +1123,28 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const NoteFileRequest = Schema.Union([
+  Schema.Struct({ op: Schema.Literal("read"), path: Schema.String }),
+  Schema.Struct({
+    op: Schema.Literal("write"),
+    path: Schema.String,
+    text: Schema.String,
+    previous: Schema.NullOr(Schema.Struct({ path: Schema.String, hash: Schema.String })),
+  }),
+  Schema.Struct({ op: Schema.Literal("remove"), path: Schema.String, hash: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("reveal"), path: Schema.String }),
+]);
+export const NoteFileResult = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("file"),
+    hash: Schema.String,
+    text: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({ type: Schema.Literals(["ok", "conflict", "error"]) }),
+]);
+
 export interface DesktopBridge {
+  noteFile?: (request: typeof NoteFileRequest.Type) => Promise<typeof NoteFileResult.Type>;
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;

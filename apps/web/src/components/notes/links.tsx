@@ -74,10 +74,6 @@ export function useNoteLinks() {
     projectKey,
     threads,
     projects: [...projects, ...(catalog?.projects.map((g) => g.project) ?? [])],
-    projectName:
-      remote?.project.title ??
-      projects.find((p) => p.id === current?.projectId && p.environmentId === current.environmentId)
-        ?.title,
     source: current ? stableSource(sourceOf(current, !!remote)) : undefined,
     project: current
       ? scopedProjectKey(scopeProjectRef(stableId(current.environmentId), current.projectId))
@@ -130,7 +126,7 @@ export function ThreadLink({
       className="flex min-w-0 items-center gap-1 text-left text-xs text-muted-foreground hover:text-foreground disabled:opacity-60"
       disabled={!thread && !draft}
       onClick={() => {
-        useNotebook.setState({ page: "closed" });
+        useNotebook.setState({ expanded: false });
         if (source.remote) void openRemote(source.ref.threadId);
         else if (!thread && draft && source.draftId)
           void navigate({ to: "/draft/$draftId", params: { draftId: source.draftId } });
@@ -150,7 +146,7 @@ export function ThreadLink({
 
 export interface Quote {
   text: string;
-  project: string;
+  linkOnly?: boolean;
   linked: (source: Source) => void;
 }
 export function QuotePicker({
@@ -168,12 +164,12 @@ export function QuotePicker({
   const connection = useWagent((s) => s.connection);
   const catalog = useWagent((s) => s.catalog);
   const [creating, setCreating] = useState(false);
-  const project = links.projects.find((p) => links.projectKey(p) === quote.project);
-  const group = catalog?.projects.find((g) => links.projectKey(g.project) === quote.project);
+  const project = links.projects.find((p) => links.projectKey(p) === links.project);
+  const group = catalog?.projects.find((g) => links.projectKey(g.project) === links.project);
   function finish(source: Source) {
     quote.linked(links.stableSource(source));
     close();
-    useNotebook.setState({ page: "closed" });
+    if (!quote.linkOnly) useNotebook.setState({ expanded: false });
   }
   if (creating && group && connection && links.enabled)
     return (
@@ -190,15 +186,18 @@ export function QuotePicker({
           const row = state.catalog?.rows.find((r) => r.thread.id === id);
           if (!row || state.connection !== connection || state.drafts.get(id)?.status) return;
           const previous = state.drafts.get(id)?.text;
-          setDraft(id, { text: previous ? previous + "\n\n" + quote.text : quote.text });
+          setDraft(id, {
+            images: state.drafts.get(id)?.images,
+            text: previous ? previous + "\n\n" + quote.text : quote.text,
+          });
           finish(sourceOf(row.thread, true));
           void openRemote(id);
         }}
       />
     );
   return (
-    <TerminalQuoteDialog note={{ text: quote.text, linked: finish }} onClose={close}>
-      {project && (
+    <TerminalQuoteDialog note={{ ...quote, linked: finish }} onClose={close}>
+      {!quote.linkOnly && project && (
         <div className="mb-2 flex min-w-0 items-center gap-2">
           <Button
             variant="outline"

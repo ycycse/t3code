@@ -1339,3 +1339,37 @@ it("reads a versioned range only through a supported, authenticated Companion", 
     code: "expired",
   });
 });
+
+it("sends an image without a caption and rejects mismatched, stale or unsupported attachments before writing", async () => {
+  await using c = await companion();
+  const image = {
+    name: "plot.png",
+    mimeType: "image/png" as const,
+    dataBase64:
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+  };
+  const request = { ...c.send, text: "", attachments: [image] };
+  expect(
+    await c.invoke({
+      ...request,
+      text: "caption",
+      attachments: [{ ...image, mimeType: "image/jpeg" }],
+    }),
+  ).toMatchObject({ code: "rejected" });
+  expect(await c.invoke({ ...request, generation: "previous" })).toMatchObject({
+    code: "conflict",
+  });
+  expect(await c.invoke({ ...request, attachments: [] })).toMatchObject({ code: "rejected" });
+  c.state.kind = "claude";
+  expect(await c.invoke(request)).toMatchObject({ code: "rejected" });
+  c.state.capabilities.push("image");
+  expect(
+    await c.invoke({ ...request, clientMessageId: "77777777-0000-4000-8000-000000000000" }),
+  ).toMatchObject({ type: "sent" });
+  c.state.kind = "codex";
+  expect(await c.invoke(request)).toMatchObject({ type: "sent" });
+  expect(c.writes).toMatchObject([
+    { text: "", attachments: [image], expectedTurnId: null },
+    { text: "", attachments: [image], expectedThreadId: "sid", expectedGeneration: "gen" },
+  ]);
+});

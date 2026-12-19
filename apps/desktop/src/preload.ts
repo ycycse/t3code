@@ -206,6 +206,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
+  noteFile: (request) => ipcRenderer.invoke(IpcChannels.NOTE_FILE_CHANNEL, request),
   wagent: (request) => ipcRenderer.invoke(IpcChannels.WAGENT_CHANNEL, request),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),

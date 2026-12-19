@@ -242,6 +242,20 @@ export const WagentDirectory = Schema.Struct({
   previousCursor: Schema.NullOr(field),
 });
 export const WagentFile = Schema.Struct({ size: byteOffset, version });
+export const WAGENT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+export const WAGENT_IMAGE_COUNT = 8;
+const WagentImage = Schema.Struct({
+  name: Schema.NonEmptyString.check(
+    Schema.isMaxLength(255),
+    Schema.isPattern(/^[^/\\\x00-\x1f]+$/u),
+  ),
+  mimeType: Schema.Literals(WAGENT_IMAGE_TYPES),
+  dataBase64: Schema.NonEmptyString.check(
+    Schema.isMaxLength(4 * Math.ceil((40 * 1024 * 1024) / 3)),
+  ),
+});
+export type WagentImage = typeof WagentImage.Type;
+
 export const WagentRequest = Schema.Union([
   Schema.Struct({
     op: Schema.Literal("archive"),
@@ -321,7 +335,10 @@ export const WagentRequest = Schema.Union([
       Schema.Struct({ action: Schema.Literals(["queue", "steer", "supplement"]), turnId: field }),
     ),
     nativeId: Schema.NullOr(Schema.String),
-    text: Schema.NonEmptyString,
+    text: Schema.String,
+    attachments: Schema.optional(
+      Schema.Array(WagentImage).check(Schema.isMaxLength(WAGENT_IMAGE_COUNT)),
+    ),
     clientMessageId: requestId,
   }),
 ]);
@@ -423,7 +440,15 @@ const Turns = Schema.Array(
         Schema.Struct({
           kind: Schema.Literals(["user", "assistant"]),
           id: Schema.String,
-          message: Schema.Struct({ text: Schema.String, clientId: Schema.optional(Schema.String) }),
+          message: Schema.Struct({
+            text: Schema.String,
+            clientId: Schema.optional(Schema.String),
+            attachments: Schema.optional(
+              Schema.Array(
+                Schema.Struct({ type: Schema.String, name: Schema.optional(Schema.String) }),
+              ),
+            ),
+          }),
         }),
         Schema.Struct({
           kind: Schema.Literal("process"),
@@ -508,6 +533,13 @@ export type WagentDetail = typeof WagentDetail.Type;
 
 export function wagentIsCodex(detail: WagentDetail) {
   return !detail.wagentKind || detail.wagentKind === "codex";
+}
+
+// Native harnesses accept images on idle sends only. Codex also accepts
+// inline images in queue and steer operations.
+export function wagentImageLimit(detail: WagentDetail) {
+  if (wagentIsCodex(detail)) return 40 * 1024 * 1024;
+  return detail.wagentCapabilities?.includes("image") ? 5 * 1024 * 1024 : 0;
 }
 
 export const wagentBtwCommand = /^\s*\/(?:btw|side)(?:\s+|$)/iu;

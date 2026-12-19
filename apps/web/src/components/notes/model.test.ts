@@ -3,7 +3,6 @@ import { appendTask, editBody, excerpt, inFilter, toggleTask, type Note } from "
 
 const blank: Note = {
   id: "note",
-  project: "",
   body: "",
   tasks: [],
   revision: "initial",
@@ -82,4 +81,19 @@ it("does not regenerate or reschedule a recurring task when editing surrounding 
   expect(moved.tasks).toEqual(next.tasks.map((t) => ({ ...t, line: t.line + 1 })));
   const removed = editBody(moved, "# Heading\n- [ ] Run");
   expect(removed.tasks).toEqual([next.tasks[1]]);
+});
+
+it("recognizes numbered and quoted checkboxes without changing the list marker", () => {
+  const note = editBody(blank, "1. [ ] One\n2) [x] Two\n> - [ ] Three");
+  expect(note.tasks.map((task) => task.text)).toEqual(["One", "Two", "Three"]);
+  const checked = note.tasks.reduce((n, t) => toggleTask(n, t.id), note);
+  expect(checked.body).toBe("1. [x] One\n2) [ ] Two\n> - [x] Three");
+});
+
+it("does not put tasks from quoted code, indented examples or missing delimiters into the inbox", () => {
+  const body =
+    "    - [ ] indentation\n\n> ```\n> - [ ] fenced\n> ```\n\n- [ ]missing space\n- [ ] real";
+  const note = editBody(blank, body);
+  expect(note.tasks.map((t) => t.text)).toEqual(["real"]);
+  expect(toggleTask(note, note.tasks[0]!.id).body).toBe(body.replace("[ ] real", "[x] real"));
 });

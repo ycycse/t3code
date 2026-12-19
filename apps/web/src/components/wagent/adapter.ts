@@ -333,7 +333,14 @@ export function projectTurns(
           role: item.kind,
           text:
             item.kind === "user"
-              ? userText(item.message.text) || labels.attachment
+              ? [
+                  userText(item.message.text),
+                  ...(item.message.attachments ?? [])
+                    .filter((a) => a.type === "image")
+                    .map((a) => "📎 " + (a.name || labels.attachment)),
+                ]
+                  .filter(Boolean)
+                  .join("\n") || labels.attachment
               : item.message.text,
           runId,
           streaming: false,

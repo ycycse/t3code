@@ -1,12 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   wagentActions,
+  WAGENT_IMAGE_TYPES,
+  wagentImageLimit,
+  wagentIsCodex,
   wagentBtwCommand,
   wagentCanSend,
   type WagentChange,
   type WagentDetail,
 } from "@t3tools/contracts";
-import { ChevronDown, PanelsTopLeft, ShieldCheck } from "lucide-react";
+import { ChevronDown, Paperclip, PanelsTopLeft, ShieldCheck } from "lucide-react";
 import { isMacPlatform } from "~/lib/utils";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
@@ -26,6 +29,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ProblemNotice } from "./ProblemNotice";
 import { wagentModelSummary, type WagentRow } from "./adapter";
 import { call, controlSession, sendDraft, setDraft, useWagent, type Problem } from "./store";
+import { WagentImages, useWagentImages } from "./WagentImages";
 import { WagentApprovals } from "./WagentApprovals";
 import { usePermissionLabel } from "./WagentPermissions";
 import { WagentSettingsDialog } from "./WagentSettingsDialog";
@@ -70,7 +74,19 @@ export function WagentComposer({
   const canFollowUp = actions.steer || actions.supplement;
   const asking = wagentBtwCommand.test(prompt);
   const writable = !problem && (asking || wagentCanSend(detail) || actions.queue || canFollowUp);
-  const canSend = writable && prompt.trim().length > 0 && !draft?.status && !busy;
+  const images = draft?.images ?? [];
+  const limit = wagentImageLimit(detail);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const upload = useWagentImages(connection, detail.id, limit);
+  const blocked = images.length > 0 && (asking || !limit || (turnId && !wagentIsCodex(detail)));
+  const canSend =
+    writable &&
+    (prompt.trim().length > 0 || images.length > 0) &&
+    !draft?.status &&
+    !busy &&
+    !blocked &&
+    !upload.error &&
+    !upload.reading;
   const { provider, current, model, effort } = wagentModelSummary(detail, row);
   const permission = current?.permissionProfile ?? detail.wagentPermissionState?.currentPermission;
   const remaining = detail.wagentContextRemaining;
@@ -120,7 +136,7 @@ export function WagentComposer({
     refresh();
   };
   return (
-    <div className="chat-composer-lane shrink-0 pt-2 pb-4 sm:pb-5">
+    <div className="chat-composer-lane shrink-0 pt-2 pb-4 sm:pb-5 @max-md/wagent-chat:px-3">
       <div className="chat-content-lane space-y-2">
         {problem && <ProblemNotice code={problem} />}
         {controlError && <ProblemNotice code={controlError} />}
@@ -154,9 +170,25 @@ export function WagentComposer({
             {gt`Queued messages`} {queued}
           </Button>
         )}
+        {(blocked || upload.error) && (
+          <div className="px-1 text-xs text-warning" role="alert">
+            {blocked
+              ? asking || !limit
+                ? gt`Images are unavailable in this session.`
+                : gt`Wait for this turn to finish before sending images.`
+              : upload.error}
+            {upload.error && (
+              <Button size="compact" variant="ghost" onClick={upload.clear}>{gt`Dismiss`}</Button>
+            )}
+          </div>
+        )}
         {draft?.error && <ProblemNotice code={draft.error} />}
         {draft?.status === "uncertain" && (
-          <Button size="sm" variant="outline" onClick={() => setDraft(detail.id, { text: prompt })}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setDraft(detail.id, { text: prompt, images })}
+          >
             <T>I reviewed the conversation</T>
           </Button>
         )}
@@ -177,12 +209,46 @@ export function WagentComposer({
           <ComposerSurface.Host>
             <form
               className={composerMainSurfaceClassName()}
+              onDragOverCapture={(event) => {
+                if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+              }}
+              onDropCapture={(event) => {
+                if (!event.dataTransfer.files.length) return;
+                event.preventDefault();
+                event.stopPropagation();
+                void upload.attach(event.dataTransfer.files);
+              }}
               onSubmit={(event) => {
                 event.preventDefault();
                 void send();
               }}
             >
               <div data-chat-composer-body="true" className="relative px-4 pt-3.5 pb-2 sm:pt-4">
+                <input
+                  ref={imageInput}
+                  type="file"
+                  accept={WAGENT_IMAGE_TYPES.join(",")}
+                  hidden
+                  multiple
+                  onChange={(e) => {
+                    if (e.target.files) void upload.attach(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                {images.length > 0 && (
+                  <WagentImages
+                    images={images}
+                    remove={
+                      draft?.status || upload.reading
+                        ? undefined
+                        : (index) =>
+                            setDraft(detail.id, {
+                              text: prompt,
+                              images: images.filter((_, i) => i !== index),
+                            })
+                    }
+                  />
+                )}
                 <ComposerPromptEditorTiptap
                   editorRef={editorRef}
                   ariaLabel={gt`Message`}
@@ -196,7 +262,10 @@ export function WagentComposer({
                   onChange={(text, nextCursor, _expanded, _adjacent, _ids, textChanged) => {
                     setCursor(nextCursor);
                     if (textChanged && !useWagent.getState().drafts.get(detail.id)?.status)
-                      setDraft(detail.id, { text });
+                      setDraft(detail.id, {
+                        text,
+                        images: useWagent.getState().drafts.get(detail.id)?.images,
+                      });
                   }}
                   onCommandKeyDown={(key, event, list) => {
                     if (key !== "Enter" || (list && !event.metaKey && !event.ctrlKey)) return false;
@@ -215,11 +284,27 @@ export function WagentComposer({
                     void send(intent === "alternate");
                     return true;
                   }}
-                  onPaste={ignore}
+                  onPaste={(event) => {
+                    if (!event.clipboardData.files.length) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void upload.attach(event.clipboardData.files);
+                  }}
                 />
               </div>
               <div className="@container/composer flex min-w-0 items-center justify-between gap-2 px-2.5 pb-2.5">
-                <div className="flex min-w-0 items-center gap-2 px-1.5 text-xs text-muted-foreground">
+                <div className="flex min-w-0 items-center gap-2 px-1.5 text-xs text-muted-foreground @max-xs/composer:gap-0 @max-xs/composer:px-0">
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    aria-label={gt`Attach images`}
+                    title={limit ? gt`Attach images` : gt`Images are unavailable in this session.`}
+                    disabled={!limit || upload.reading || !!draft?.status || !!problem}
+                    onClick={() => imageInput.current?.click()}
+                  >
+                    <Paperclip />
+                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -237,9 +322,15 @@ export function WagentComposer({
                     <span className="truncate font-medium text-foreground">
                       {model || provider.displayName}
                     </span>
-                    {effort && <span className="truncate">{effort}</span>}
-                    {current?.mode && current.mode !== "default" && <span>{current.mode}</span>}
-                    {current?.serviceTier && <span>{current.serviceTier}</span>}
+                    {effort && (
+                      <span className="hidden truncate @sm/composer:inline">{effort}</span>
+                    )}
+                    {current?.mode && current.mode !== "default" && (
+                      <span className="hidden @md/composer:inline">{current.mode}</span>
+                    )}
+                    {current?.serviceTier && (
+                      <span className="hidden @md/composer:inline">{current.serviceTier}</span>
+                    )}
                     <ChevronDown className="size-3" />
                   </Button>
                   {(actions.runtime ||
@@ -266,22 +357,6 @@ export function WagentComposer({
                       <TooltipPopup>{gt`Context remaining`}</TooltipPopup>
                     </Tooltip>
                   )}
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="ghost-muted"
-                          aria-label={gt`Open WAgent Web`}
-                          onClick={() => void openWeb()}
-                        />
-                      }
-                    >
-                      <PanelsTopLeft />
-                    </TooltipTrigger>
-                    <TooltipPopup>{gt`Open WAgent Web`}</TooltipPopup>
-                  </Tooltip>
                 </div>
                 <ComposerPrimaryActions
                   compact={false}

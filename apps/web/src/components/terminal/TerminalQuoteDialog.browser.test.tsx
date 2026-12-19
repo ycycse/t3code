@@ -21,9 +21,11 @@ it.each([
   { target: "Local", enabled: true, note: true },
   { target: "Shared", enabled: true, note: true },
   { target: "Local", enabled: false },
+  { target: "Shared", enabled: true, note: true, linkOnly: true },
+  { target: "Local", enabled: true, note: true, linkOnly: true },
 ])(
   "quotes into $target with colliding thread IDs and shared sessions enabled=$enabled note=$note",
-  async ({ target, enabled, note }) => {
+  async ({ target, enabled, note, linkOnly }) => {
     using stack = new DisposableStack();
     const settings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(settings));
@@ -71,7 +73,11 @@ it.each([
         <SidebarProvider>
           {note ? (
             <TerminalQuoteDialog
-              note={{ text: "my note", linked: ({ ref }) => links.push(ref.environmentId) }}
+              note={{
+                linkOnly: !!linkOnly,
+                text: "my note",
+                linked: ({ ref }) => links.push(ref.environmentId),
+              }}
               onClose={() => {}}
             />
           ) : (
@@ -93,6 +99,11 @@ it.each([
     expect(remote?.text).toContain("remote draft");
     if (note) {
       expect(links).toEqual([target === "Local" ? "local" : "wagent-test"]);
+      if (linkOnly) {
+        expect(native?.prompt).toBe("local draft");
+        expect(remote?.text).toBe("remote draft");
+        return;
+      }
       expect(native?.prompt).toBe(target === "Local" ? "local draft\n\nmy note" : "local draft");
       expect(remote?.text).toBe(target === "Shared" ? "remote draft\n\nmy note" : "remote draft");
       return;

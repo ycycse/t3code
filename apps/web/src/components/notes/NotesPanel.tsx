@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { T, useGT } from "gt-react";
 import {
-  FileTextIcon,
-  HardDriveIcon,
+  CodeIcon,
+  EllipsisIcon,
+  LinkIcon,
+  MessageSquarePlusIcon,
+  FolderOpenIcon,
   ChevronLeftIcon,
   DownloadIcon,
   ListChecksIcon,
@@ -15,12 +18,21 @@ import {
   XIcon,
 } from "lucide-react";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import ChatMarkdown from "../ChatMarkdown";
+import * as Schema from "effect/Schema";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useResizeDrag } from "../../hooks/useResizeDrag";
+import { Menu, MenuTrigger, MenuItem, MenuPopup, MenuSeparator } from "../ui/menu";
+import { NoteTree } from "./NoteTree";
+import { NoteMarkdown } from "./NoteMarkdown";
+import { noteFolders } from "./folders";
+import { markdown, notePath } from "./files";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
+
 import { toastManager } from "../ui/toast";
-import { Choice, QuickTask, TaskRow, type RowProps } from "./TaskRow";
-import { type Note, type Filter, appendTask, editBody, inFilter, localMinute } from "./model";
+import { Choice, TaskRow, type RowProps } from "./TaskRow";
+import { type Note, type Filter, type Source, inFilter, localMinute } from "./model";
 import { changeNote, createNote, deleteNote, loadNotes, showNote, useNotebook } from "./store";
 import { QuotePicker, ThreadLink, type Quote, useNoteLinks } from "./links";
 
@@ -97,7 +109,7 @@ export function NotesHost() {
         toastManager.add({
           title,
           description: task.text,
-          actionProps: { children: gt`Open note`, onClick: () => showNote(note.id) },
+          actionProps: { children: gt`Open note`, onClick: () => showNote(note.id, task.line) },
         });
         if (
           typeof Notification !== "undefined" &&
@@ -108,7 +120,7 @@ export function NotesHost() {
             const notification = new Notification(title, { body: task.text, tag: task.id });
             notification.onclick = () => {
               window.focus();
-              showNote(note.id);
+              showNote(note.id, task.line);
             };
           } catch {
             // Some webviews expose notification permission but only support service worker delivery.
@@ -120,43 +132,53 @@ export function NotesHost() {
   return open ? <NotesPanel now={now} /> : null;
 }
 
+const emptyFolders: string[] = [];
+const paths = Schema.Array(Schema.String);
 function NotesPanel({ now }: { now: string }) {
   const gt = useGT();
-  const { notes, selected, page, capture, expanded, ready, pending, error } = useNotebook();
+  const { notes, selected, page, capture, expanded, ready, pending, error, fileError, folder } =
+    useNotebook();
+  const [saved, saveFolders] = useLocalStorage("notes.folders", emptyFolders, paths);
+  const folders = noteFolders(saved, notes);
   const links = useNoteLinks();
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [query, setQuery] = useState("");
-  const [scope, setScope] = useState("*");
   const [filter, setFilter] = useState<Filter>("all");
-  const today = now.slice(0, 10);
-  const projects = new Map<string, string>([
-    ["", gt`Personal`],
-    ...links.projects.map((p) => [links.projectKey(p), p.title] as const),
-  ]);
-  for (const n of notes)
-    if (!projects.has(n.project)) projects.set(n.project, n.projectName || gt`Unavailable`);
-  const project = scope === "*" ? links.project : scope;
+  const [width, saveWidth] = useLocalStorage("notes.width", 400, Schema.Number);
+  const wide = useMediaQuery("md");
+  const split = expanded && wide;
   const current = notes.find((n) => n.id === selected);
-  const editing = page === "editor" && current;
-  const matches = (editing ? [] : notes)
-    .filter(
-      (n) =>
-        (scope === "*" || n.project === scope) &&
-        (n.title + "\n" + n.body).toLowerCase().includes(query.trim().toLowerCase()),
-    )
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated - a.updated);
-  const tasks = matches
-    .flatMap((n) =>
-      n.tasks
-        .filter(
-          (t) =>
-            t.text &&
-            (filter !== "agent" || !t.agent?.remote || links.enabled) &&
-            inFilter(t, filter, today),
-        )
-        .map((t) => ({ note: n, task: t })),
-    )
-    .sort((a, b) => (a.task.due || "z").localeCompare(b.task.due || "z"));
+  const editing = current && (page === "editor" || split);
+  const title = (note: Note) => titleOf(note, gt`Untitled note`);
+  const list = () => useNotebook.setState({ page: "list" });
+  const props = { now, links, quote: setQuote };
+  const { ref: resizeRef, ...resize } = useResizeDrag<HTMLButtonElement>((event) => {
+    const panel = event.currentTarget.parentElement!;
+    return {
+      width: panel.offsetWidth,
+      edge: "left",
+      bounds: { min: 320, max: Math.floor(window.innerWidth * 0.58) },
+      resize: (value) => {
+        panel.style.width = value + "px";
+        return value;
+      },
+      finish: saveWidth,
+    };
+  });
+  function newNote(path: string) {
+    if (!ready) return;
+    showNote(createNote(path).id);
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Consume the one-shot shortcut or selection after the storage bridge opens.
+  useEffect(() => {
+    if (!ready || !capture || useNotebook.getState().capture !== capture) return;
+    showNote(
+      createNote(
+        folder,
+        capture.fromThread && capture.text ? links.source : undefined,
+        capture.text,
+      ).id,
+    );
+  }, [ready, capture, folder, links.source]);
   const filters = new Map<Filter, string>([
     ["all", gt`Open tasks`],
     ["today", gt`Today`],
@@ -165,34 +187,32 @@ function NotesPanel({ now }: { now: string }) {
     ["agent", gt`With agent`],
     ["done", gt`Completed`],
   ]);
-  const props = { now, links, quote: setQuote };
-  const untitled = gt`Untitled note`;
-  function newNote() {
-    const note = createNote(
-      project,
-      project === links.project ? links.source : undefined,
-      "",
-      projects.get(project),
-    );
-    showNote(note.id);
-  }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Consume a one-shot external shortcut or terminal selection after IndexedDB opens.
-  useEffect(() => {
-    if (!ready || capture === null || useNotebook.getState().capture === null) return;
-    const note = createNote(links.project, links.source, capture, links.projectName);
-    showNote(note.id);
-  }, [ready, capture, links.project, links.source, links.projectName]);
-  const list = () => useNotebook.setState({ page: "list", selected: null });
+  const tasks =
+    page === "todos"
+      ? notes
+          .flatMap((n) =>
+            n.tasks
+              .filter(
+                (t) =>
+                  t.text &&
+                  (filter !== "agent" || !t.agent?.remote || links.enabled) &&
+                  inFilter(t, filter, now.slice(0, 10)),
+              )
+              .map((task) => ({ note: n, task })),
+          )
+          .sort((a, b) => (a.task.due || "z").localeCompare(b.task.due || "z"))
+      : [];
   return (
     <aside
-      aria-label={gt`Notes and tasks`}
       data-notes-panel=""
+      aria-label={gt`Notes and tasks`}
       className={
-        "no-drag flex h-dvh max-w-full shrink-0 flex-col overflow-hidden border-l border-border/70 bg-background text-foreground " +
+        "no-drag flex h-dvh shrink-0 flex-col border-l border-border/65 bg-background text-foreground " +
         (expanded
-          ? "fixed inset-y-0 right-0 z-30 w-[min(100%,58rem)] shadow-xl"
-          : "w-[23rem] max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:shadow-xl")
+          ? "fixed inset-0 z-30"
+          : "relative max-w-[clamp(20rem,calc(100vw-var(--sidebar-width)-22rem),58vw)] group-data-[sidebar-state=collapsed]/sidebar-wrapper:max-w-[58vw] max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:max-w-full max-lg:shadow-xl")
       }
+      style={expanded ? undefined : { width: Math.max(320, width) }}
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.nativeEvent.isComposing && !quote && !e.defaultPrevented) {
           e.stopPropagation();
@@ -200,8 +220,41 @@ function NotesPanel({ now }: { now: string }) {
         }
       }}
     >
-      <header className="flex min-h-13 shrink-0 items-center gap-1 border-b border-border/60 bg-muted/20 px-3 max-sm:mt-6">
-        <div className="flex min-w-0 items-center gap-0.5 rounded-lg bg-muted/75 p-0.5">
+      {!expanded && (
+        <button
+          type="button"
+          ref={resizeRef}
+          aria-label={gt`Resize notes`}
+          className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none hover:bg-primary/20 focus-visible:bg-primary/30 max-lg:hidden"
+          onPointerDown={resize.onPointerDown}
+          onPointerMove={resize.onPointerMove}
+          onPointerUp={resize.onPointerUp}
+          onPointerCancel={resize.onPointerCancel}
+          onLostPointerCapture={resize.onLostPointerCapture}
+          onDoubleClick={() => saveWidth(400)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              saveWidth(
+                Math.max(
+                  320,
+                  Math.min(
+                    window.innerWidth * 0.58,
+                    e.currentTarget.parentElement!.offsetWidth + (e.key === "ArrowLeft" ? 32 : -32),
+                  ),
+                ),
+              );
+            }
+          }}
+        />
+      )}
+      <header
+        className={
+          "flex min-h-13 shrink-0 items-center gap-1 border-b border-border/55 px-3 max-sm:mt-6 " +
+          (expanded ? "sm:pl-22" : "")
+        }
+      >
+        <div className="flex items-center gap-0.5 rounded-lg bg-muted/70 p-0.5">
           <Button
             aria-pressed={page !== "todos"}
             variant={page === "todos" ? "ghost-muted" : "secondary"}
@@ -209,7 +262,7 @@ function NotesPanel({ now }: { now: string }) {
             onClick={list}
           >
             <NotebookPenIcon />
-            <T>Notes</T>
+            {gt`Notes`}
           </Button>
           <Button
             aria-pressed={page === "todos"}
@@ -218,17 +271,17 @@ function NotesPanel({ now }: { now: string }) {
             onClick={() => useNotebook.setState({ page: "todos" })}
           >
             <ListChecksIcon />
-            <T>Tasks</T>
+            {gt`Tasks`}
           </Button>
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-0.5">
           <Button
             size="icon-sm"
-            variant="ghost"
+            variant="ghost-muted"
             disabled={!ready}
             aria-label={gt`New note`}
             title={gt`New note`}
-            onClick={newNote}
+            onClick={() => newNote(folder)}
           >
             <PlusIcon />
           </Button>
@@ -236,160 +289,106 @@ function NotesPanel({ now }: { now: string }) {
             size="icon-sm"
             variant="ghost-muted"
             aria-label={expanded ? gt`Collapse` : gt`Expand`}
-            onClick={() => useNotebook.setState({ expanded: !expanded })}
+            title={expanded ? gt`Collapse` : gt`Expand`}
+            onClick={() =>
+              useNotebook.setState({
+                expanded: !expanded,
+                ...(expanded && current && page === "list" ? { page: "editor" as const } : {}),
+              })
+            }
           >
             {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
           </Button>
-          <Button size="icon-sm" variant="ghost-muted" aria-label={gt`Close`} onClick={close}>
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={gt`Close`}
+            title={gt`Close`}
+            onClick={close}
+          >
             <XIcon />
           </Button>
         </div>
       </header>
       {error && (
-        <div className="p-3 text-sm text-destructive" role="alert">
+        <div role="alert" className="p-3 text-sm text-destructive">
           <T>Local save failed. Export your changes before reloading.</T>
         </div>
       )}
-      {ready &&
-        (editing ? (
-          <Editor key={current.id} note={current} projects={projects} back={list} {...props} />
-        ) : (
-          <>
-            <div className="space-y-2 px-4 pt-4 pb-2">
-              <Input
-                type="search"
-                size="sm"
-                aria-label={gt`Search notes`}
-                placeholder={gt`Search notes`}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <div className="flex items-center justify-between gap-1">
-                <div className="flex min-w-0">
-                  <Choice
-                    label={gt`Project`}
-                    items={new Map([["*", gt`All projects`], ...projects])}
-                    value={scope}
-                    onChange={setScope}
-                  />
-                </div>
-                {page === "todos" && (
-                  <Choice
-                    label={gt`Filter tasks`}
-                    items={filters}
-                    value={filter}
-                    onChange={setFilter}
-                  />
-                )}
-              </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4">
-              {page === "todos"
-                ? tasks.map(({ note, task }) => (
-                    <TaskRow
-                      {...props}
-                      key={task.id}
-                      note={note}
-                      task={task}
-                      parent={projects.get(note.project) + " · " + titleOf(note, untitled)}
-                    />
-                  ))
-                : matches.map((note) => (
-                    <button
-                      key={note.id}
-                      type="button"
-                      className="group flex w-full items-start gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted/60"
-                      onClick={() => showNote(note.id)}
-                    >
-                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground group-hover:bg-background">
-                        {note.pinned ? (
-                          <PinIcon className="size-4 text-primary" />
-                        ) : (
-                          <FileTextIcon className="size-4" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-medium">
-                            {titleOf(note, untitled)}
-                          </span>
-                          <Progress note={note} />
-                        </span>
-                        {note.title && note.body.trim() && (
-                          <span className="mt-0.5 block truncate text-sm text-secondary-label">
-                            {note.body
-                              .split("\n")
-                              .find((l) => l.trim() && !l.startsWith("```"))
-                              ?.replace(/^(- \[[ xX]\] |#+ )/u, "")}
-                          </span>
-                        )}
-                        <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                          <span className="truncate">{projects.get(note.project)}</span>
-                          <span className="ml-auto shrink-0">
-                            {new Date(note.updated).toLocaleDateString()}
-                          </span>
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-              {(page === "todos" ? tasks : matches).length === 0 && (
-                <div className="flex flex-col items-center gap-3 pt-16 text-center text-sm text-muted-foreground">
-                  {page === "todos" ? (
-                    <>
-                      <ListChecksIcon />
-                      <T>No matching tasks</T>
-                    </>
-                  ) : (
-                    <>
-                      <NotebookPenIcon />
-                      {notes.length > 0 ? (
-                        <T>No matching notes</T>
-                      ) : (
-                        <T>Keep ideas and tasks together on this device.</T>
-                      )}
-                      <Button variant="outline" size="sm" onClick={newNote}>
-                        <PlusIcon />
-                        <T>New note</T>
-                      </Button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="px-4 pb-3">
-              {page === "todos" && (
-                <QuickTask
-                  today={filter === "today"}
-                  add={(text) => {
-                    const inbox =
-                      notes.find((n) => n.project === project && n.inbox) ??
-                      createNote(project, undefined, "", projects.get(project));
-                    const next = appendTask(
-                      inbox,
-                      text,
-                      filter === "today" ? today + "T23:59" : "",
-                    );
-                    if (!next) return false;
-                    changeNote(inbox.id, () => ({
-                      ...next,
-                      inbox: true,
-                      title: inbox.title || gt`Tasks`,
-                    }));
-                    if (filter !== "today" && filter !== "inbox") setFilter("all");
-                    setQuery("");
-                    return true;
-                  }}
-                />
-              )}
-            </div>
-          </>
-        ))}
-      {!error && (
-        <div className="flex items-center gap-1.5 border-t border-border/50 bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
-          <HardDriveIcon className="size-3.5" />
-          {!ready ? gt`Loading…` : pending ? gt`Saving…` : gt`On this device`}
+      {fileError && (
+        <div role="alert" className="p-3 text-sm text-destructive">
+          <T>Markdown sync stopped. Check the file and export your edits.</T>
         </div>
       )}
+      {!ready ? (
+        <div className="p-4 text-sm text-muted-foreground">{gt`Loading…`}</div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          {page === "todos" ? (
+            <div className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-5 py-4 sm:max-w-3xl">
+              <div className="mb-3 flex items-center justify-between">
+                <Choice items={filters} label={gt`Tasks`} value={filter} onChange={setFilter} />
+                <span className="text-xs text-muted-foreground tabular-nums">{tasks.length}</span>
+              </div>
+              {tasks.map(({ note, task }) => (
+                <TaskRow
+                  key={task.id}
+                  {...props}
+                  task={task}
+                  note={note}
+                  parent={[note.folder, title(note)].filter(Boolean).join(" / ")}
+                />
+              ))}
+              {!tasks.length && (
+                <div className="flex flex-col items-center gap-3 pt-16 text-center text-sm text-muted-foreground">
+                  <ListChecksIcon />
+                  {gt`No matching tasks`}
+                  <span className="text-xs">{gt`Write Markdown or type - [ ] for a task…`}</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {(split || !editing) && (
+                <div
+                  className={
+                    split
+                      ? "flex w-64 shrink-0 flex-col border-r border-border/60 bg-muted/25"
+                      : "flex min-w-0 flex-1 flex-col"
+                  }
+                >
+                  <NoteTree
+                    folders={folders}
+                    saveFolders={saveFolders}
+                    titleOf={title}
+                    newNote={newNote}
+                  />
+                </div>
+              )}
+              {editing && (
+                <Editor
+                  key={current.id}
+                  note={current}
+                  folders={folders}
+                  back={split ? undefined : list}
+                  {...props}
+                />
+              )}
+              {split && !current && (
+                <div className="flex flex-1 flex-col items-center justify-center gap-4 text-sm text-muted-foreground">
+                  <NotebookPenIcon className="size-7 opacity-50" />
+                  <T>Keep ideas and tasks together on this device.</T>
+                  <Button variant="outline" size="sm" onClick={() => newNote(folder)}>
+                    <PlusIcon />
+                    {gt`New note`}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {pending > 0 && <span role="status" className="sr-only">{gt`Saving…`}</span>}
       {quote && <QuotePicker quote={quote} links={links} close={() => setQuote(null)} />}
     </aside>
   );
@@ -397,8 +396,7 @@ function NotesPanel({ now }: { now: string }) {
 
 function exportNote(note: Note, name: string) {
   const link = document.createElement("a");
-  const text = (note.title ? "# " + note.title + "\n\n" : "") + note.body;
-  link.href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+  link.href = URL.createObjectURL(new Blob([markdown(note)], { type: "text/markdown" }));
   link.download = name.replace(/[^\p{L}\p{N} _.-]/gu, "_").slice(0, 80) + ".md";
   link.click();
   URL.revokeObjectURL(link.href);
@@ -406,152 +404,141 @@ function exportNote(note: Note, name: string) {
 
 function Editor({
   note,
-  projects,
+  folders,
   back,
-  ...props
-}: RowProps & { note: Note; projects: Map<string, string>; back: () => void }) {
+  links,
+  quote,
+}: RowProps & { note: Note; folders: string[]; back: (() => void) | undefined }) {
   const gt = useGT();
-  const [preview, setPreview] = useState(() => note.tasks.length > 0);
+  const [source, setSource] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const text = [note.title, note.body].filter(Boolean).join("\n\n");
   const title = titleOf(note, gt`Untitled note`);
   const patch = (fields: Partial<Note>) => changeNote(note.id, (n) => ({ ...n, ...fields }));
-  const taskLines = new Set(note.tasks.map((t) => t.line));
-  const prose = note.body
-    .split("\n")
-    .filter((_, i) => !taskLines.has(i))
-    .join("\n")
-    .trim();
-  const pin = note.pinned ? gt`Unpin` : gt`Pin`;
-  const text = [note.title, note.body].filter(Boolean).join("\n\n");
+  const sources = note.sources ?? (note.source ? [note.source] : []);
+  function link(value: Source) {
+    if (!sources.some((s) => scopedThreadKey(s.ref) === scopedThreadKey(value.ref)))
+      patch({ sources: [...sources, value] });
+  }
+  const items = new Map([["", gt`Inbox`], ...folders.map((path) => [path, path] as const)]);
   return (
-    <>
-      <div className="flex items-center gap-1 px-3 py-2">
-        <Button variant="ghost" size="icon-sm" aria-label={gt`Back`} onClick={back}>
-          <ChevronLeftIcon />
-        </Button>
-        <div className="flex min-w-0 flex-1">
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 items-center gap-1 px-3 py-2">
+        {back && (
+          <Button size="icon-sm" variant="ghost-muted" aria-label={gt`Back`} onClick={back}>
+            <ChevronLeftIcon />
+          </Button>
+        )}
+        <div className="mr-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <Choice
-            label={gt`Project`}
-            items={projects}
-            value={note.project}
-            onChange={(project) =>
-              patch({ project, projectName: projects.get(project) ?? "", inbox: false })
-            }
+            items={items}
+            label={gt`Folder`}
+            value={note.folder ?? ""}
+            onChange={(folder) => {
+              patch({ folder });
+              useNotebook.setState({ folder });
+            }}
           />
+          <Progress note={note} />
         </div>
         <Button
-          variant={note.pinned ? "secondary" : "ghost-muted"}
           size="icon-sm"
-          title={pin}
-          aria-label={pin}
-          onClick={() => patch({ pinned: !note.pinned })}
-        >
-          <PinIcon />
-        </Button>
-        <Button
           variant="ghost-muted"
-          size="icon-sm"
-          aria-label={gt`Export Markdown`}
-          title={gt`Export Markdown`}
-          onClick={() => exportNote(note, title)}
+          aria-label={gt`Add to chat`}
+          title={gt`Add to chat`}
+          disabled={!text.trim()}
+          onClick={() => quote({ text, linked: link })}
         >
-          <DownloadIcon />
+          <MessageSquarePlusIcon />
         </Button>
-        <Button
-          variant="ghost-muted"
-          size="icon-sm"
-          aria-label={gt`Delete note`}
-          title={gt`Delete note`}
-          onClick={() => setDeleting(!deleting)}
-        >
-          <Trash2Icon />
-        </Button>
+        <Menu>
+          <MenuTrigger
+            render={<Button size="icon-sm" variant="ghost-muted" aria-label={gt`More options`} />}
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => quote({ linkOnly: true, text: "", linked: link })}>
+              <LinkIcon />
+              {gt`Link thread`}
+            </MenuItem>
+            <MenuItem onClick={() => patch({ pinned: !note.pinned })}>
+              <PinIcon />
+              {note.pinned ? gt`Unpin` : gt`Pin`}
+            </MenuItem>
+            <MenuItem onClick={() => setSource(!source)}>
+              <CodeIcon />
+              {source ? gt`Live preview` : gt`Markdown source`}
+            </MenuItem>
+            <MenuSeparator />
+            {window.desktopBridge?.noteFile && (
+              <MenuItem
+                onClick={async () => {
+                  const result = await window.desktopBridge?.noteFile?.({
+                    op: "reveal",
+                    path: notePath(note),
+                  });
+                  if (result?.type !== "ok")
+                    toastManager.add({ type: "error", title: gt`An error occurred.` });
+                }}
+              >
+                <FolderOpenIcon />
+                {gt`Show in folder`}
+              </MenuItem>
+            )}
+            <MenuItem onClick={() => exportNote(note, title)}>
+              <DownloadIcon />
+              {gt`Export Markdown`}
+            </MenuItem>
+            <MenuItem onClick={() => setDeleting(true)}>
+              <Trash2Icon />
+              {gt`Delete note`}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       </div>
       {deleting && (
         <div className="flex items-center gap-2 px-4 pb-2 text-sm">
           <T>Delete note and tasks?</T>
-          <Button size="compact" variant="outline" onClick={() => setDeleting(false)}>
-            <T>Cancel</T>
-          </Button>
-          <Button variant="destructive" size="compact" onClick={() => deleteNote(note.id)}>
-            <T>Delete</T>
-          </Button>
+          <Button
+            size="compact"
+            variant="outline"
+            onClick={() => setDeleting(false)}
+          >{gt`Cancel`}</Button>
+          <Button
+            size="compact"
+            variant="destructive"
+            onClick={() => deleteNote(note.id)}
+          >{gt`Delete`}</Button>
         </div>
       )}
-      <div className="mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-y-auto px-5 pt-3 pb-6">
-        <input
-          aria-label={gt`Note title`}
-          className="mb-2 w-full bg-transparent text-xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground"
-          placeholder={gt`Untitled note`}
-          value={note.title}
-          onChange={(e) => patch({ title: e.target.value })}
-        />
-        {note.source && (
-          <div className="mb-5 flex min-w-0">
-            <ThreadLink source={note.source} links={props.links} />
-          </div>
-        )}
-        {preview ? (
-          <div className="select-text">
-            <ChatMarkdown
-              text={prose}
-              cwd={undefined}
-              parseRawHtml={false}
-              extensions={{ inert: true }}
-            />
-          </div>
-        ) : (
-          <textarea
-            aria-label={gt`Note content`}
-            className="field-sizing-content min-h-44 w-full resize-none bg-transparent text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
-            placeholder={gt`Write Markdown or type - [ ] for a task…`}
-            value={note.body}
-            autoFocus
-            onChange={(e) => {
-              const value = e.target.value;
-              changeNote(note.id, (n) => editBody(n, value));
-            }}
+      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-6 pt-3 pb-20">
+          <input
+            aria-label={gt`Note title`}
+            className="mb-4 w-full bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/65"
+            placeholder={gt`Untitled note`}
+            value={note.title}
+            onChange={(e) => patch({ title: e.target.value })}
           />
-        )}
-        {preview && (
-          <>
-            <div className="mt-4 mb-1 flex items-center gap-2 border-t border-border/60 pt-4 text-sm font-medium">
-              <ListChecksIcon className="size-4" />
-              <T>Tasks</T>
-              <span className="ml-auto">
-                <Progress note={note} />
-              </span>
-            </div>
-            {note.tasks.map(
-              (task) => task.text && <TaskRow key={task.id} note={note} task={task} {...props} />,
-            )}
-          </>
-        )}
-        <div className="mt-3">
-          <QuickTask
-            today={false}
-            add={(value) => {
-              const updated = appendTask(note, value, "");
-              if (!updated) return false;
-              changeNote(note.id, () => updated);
-              setPreview(true);
-              return true;
-            }}
-          />
+          {sources
+            .filter((s) => !s.remote || links.enabled)
+            .map((s) => (
+              <div key={scopedThreadKey(s.ref)} className="mb-2 flex min-w-0 items-center gap-1">
+                <ThreadLink source={s} links={links} />
+                <Button
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  aria-label={gt`Unlink thread`}
+                  onClick={() => patch({ sources: sources.filter((other) => other !== s) })}
+                >
+                  <XIcon />
+                </Button>
+              </div>
+            ))}
+          <NoteMarkdown note={note} source={source} />
         </div>
       </div>
-      <div className="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
-        <Button variant="ghost" size="sm" onClick={() => setPreview(!preview)}>
-          {preview ? gt`Edit` : gt`Preview`}
-        </Button>
-        <Button
-          size="sm"
-          disabled={!text.trim()}
-          onClick={() => props.quote({ project: note.project, text, linked: () => {} })}
-        >
-          <T>Add to chat</T>
-        </Button>
-      </div>
-    </>
+    </div>
   );
 }

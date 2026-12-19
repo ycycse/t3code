@@ -21,6 +21,9 @@ import {
   wagentQuestionResponse,
   wagentCanReview,
   wagentIsCodex,
+  wagentImageLimit,
+  WAGENT_IMAGE_COUNT,
+  type WagentImage,
   wagentCanSend,
   type WagentRequest,
   type WagentResponse,
@@ -598,6 +601,35 @@ async function temporaryChat(client: Connection, input: WagentBtwRequest): Promi
   }
 }
 
+function matchesImageType(data: Buffer, mimeType: WagentImage["mimeType"]) {
+  switch (mimeType) {
+    case "image/jpeg":
+      return data.subarray(0, 3).toString("hex") === "ffd8ff";
+    case "image/png":
+      return data.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+    case "image/gif":
+      return /^GIF8[79]a/u.test(data.toString("latin1", 0, 6));
+    case "image/webp":
+      return data.toString("latin1", 0, 4) === "RIFF" && data.toString("latin1", 8, 12) === "WEBP";
+  }
+}
+
+function validateImages(images: readonly WagentImage[], limit: number) {
+  if (!limit || images.length > WAGENT_IMAGE_COUNT) throw requestFailed("rejected");
+  let remaining = limit;
+  for (const { dataBase64, mimeType } of images) {
+    if (dataBase64.length > Math.ceil(remaining / 3) * 4) throw requestFailed("rejected");
+    const data = Buffer.from(dataBase64, "base64");
+    remaining -= data.length;
+    if (
+      remaining < 0 ||
+      !matchesImageType(data, mimeType) ||
+      data.toString("base64") !== dataBase64
+    )
+      throw requestFailed("rejected");
+  }
+}
+
 async function send(
   client: Connection,
   input: Extract<WagentRequest, { op: "send" }>,
@@ -605,7 +637,7 @@ async function send(
 ): Promise<WagentResponse> {
   if (
     wagentBtwCommand.test(input.text) ||
-    !input.text.trim() ||
+    (!input.text.trim() && !input.attachments?.length) ||
     Buffer.byteLength(input.text) > 256 * 1024
   )
     throw requestFailed("rejected");
@@ -613,6 +645,10 @@ async function send(
   const { followUp } = input;
   const supplement = followUp?.action === "supplement";
   const external = !wagentIsCodex(current);
+  if (input.attachments?.length) {
+    if (followUp && external) throw requestFailed("rejected");
+    validateImages(input.attachments, wagentImageLimit(current));
+  }
   const checkRevision = !followUp || (external && followUp.action === "queue");
   if (
     (followUp
@@ -630,6 +666,7 @@ async function send(
       path + "/" + (supplement ? "steer" : (followUp?.action ?? "send")),
       {
         text: input.text,
+        ...(input.attachments?.length && { attachments: input.attachments }),
         ...(supplement && { allowNextTurn: true }),
         clientMessageId: input.clientMessageId,
         ...(checkRevision && { expectedRevision: input.revision }),
@@ -637,7 +674,7 @@ async function send(
         ...(input.nativeId && { expectedThreadId: input.nativeId }),
         ...((followUp || external) && { expectedTurnId: followUp?.turnId ?? null }),
       },
-      30000,
+      input.attachments?.length ? 120000 : 30000,
     );
     if (followUp?.action === "queue")
       return { type: "queued", id: decodeQueued(await response.json()).queued.id };

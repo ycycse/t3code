@@ -1439,7 +1439,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const sourceByName = props.project && props.projectDisplayName && shows("projectName");
   const leadingSource = sourceByName ? null : sourceIcon;
   const projectFavicon =
-    leadingSource || props.project ? (
+    !props.directoryName && (leadingSource || props.project) ? (
       <ProjectLabel
         sourceIcon={leadingSource}
         project={props.project}

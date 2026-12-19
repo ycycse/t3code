@@ -111,7 +111,11 @@ export function installCommandPaletteCommands(
         consume(event);
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
-        openNotes(window.getSelection()?.toString() ?? "");
+        const selection = window.getSelection();
+        const fromThread = !!selection?.anchorNode?.parentElement?.closest(
+          ".messages-timeline-scroll",
+        );
+        openNotes(selection?.toString() ?? "", fromThread);
       },
       "usage.open": (event) => {
         consume(event);

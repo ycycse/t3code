@@ -121,6 +121,10 @@ const browserTestProject = {
     include: [
       "vite-plus/test/browser",
       "@base-ui/react/autocomplete",
+      "@codemirror/commands",
+      "@codemirror/state",
+      "@codemirror/view",
+      "@lezer/markdown",
       "@effect/vitest",
       "@pierre/diffs/ssr",
       "effect/testing",

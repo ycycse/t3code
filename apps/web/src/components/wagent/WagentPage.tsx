@@ -18,13 +18,13 @@ import {
   TriangleAlert,
   LogOut,
   RefreshCw,
-  ChevronDown,
   Plus,
   PanelsTopLeft,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
@@ -349,7 +349,7 @@ function Conversation({
         />
       )}
       <div className="@container relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="@container/wagent-chat flex min-w-0 flex-1 flex-col">
           {detail ? (
             <Transcript
               onTemporary={parent ? (command) => setDialog({ target: parent, command }) : undefined}
@@ -422,39 +422,49 @@ function Header({
         </span>
       )}
       {connection && (
-        <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+        <div className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
           {webError && <ProblemNotice code={webError} />}
           {onTemporary && (
-            <Button
-              variant="ghost-muted"
-              size="sm"
-              onClick={onTemporary}
-              title={gt`Temporary chat` + "  /btw"}
-              aria-label={gt`Temporary chat`}
+            <SharedTooltipTrigger
+              label={gt`Temporary chat` + " · /btw"}
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  onClick={onTemporary}
+                  aria-label={gt`Temporary chat`}
+                  className="relative"
+                />
+              }
             >
               <MessageSquareDashed />
-              <span className="max-lg:sr-only">
-                <T>Temporary chat</T>
-              </span>
               {row?.thread.wagentBtwAttention && (
-                <span className="size-2 rounded-full bg-warning" aria-label={gt`Needs attention`} />
+                <span
+                  className="absolute right-1 top-1 size-1.5 rounded-full bg-warning"
+                  aria-label={gt`Needs attention`}
+                />
               )}
-            </Button>
+            </SharedTooltipTrigger>
           )}
           {row && <WagentDetailsButton />}
           <Menu>
             <MenuTrigger
-              render={<Button size="sm" variant="ghost-muted" aria-label={gt`WAgent`} />}
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label={gt`WAgent`}
+                  title={gt`WAgent`}
+                />
+              }
             >
               <WagentIcon />
-              <span className="max-sm:sr-only">
-                <T>WAgent</T>
-              </span>
-              <ChevronDown className="size-3" />
             </MenuTrigger>
             <MenuPopup align="end">
               <MenuGroup>
-                <MenuGroupLabel>{origin}</MenuGroupLabel>
+                <MenuGroupLabel>
+                  <span className="block max-w-64 truncate">{origin}</span>
+                </MenuGroupLabel>
                 {row && (
                   <MenuItem onClick={openWagentFiles}>
                     <BookOpenIcon />

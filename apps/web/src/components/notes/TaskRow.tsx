@@ -1,11 +1,11 @@
 import { T, useGT } from "gt-react";
-import { Clock3Icon, CalendarDaysIcon, MessageSquarePlusIcon, PlusIcon, XIcon } from "lucide-react";
+import { Clock3Icon, CalendarDaysIcon, MessageSquarePlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Select, SelectTrigger, SelectItem, SelectPopup } from "../ui/select";
-import { toastManager } from "../ui/toast";
+
 import { type Note, type Task, toggleTask } from "./model";
 import { changeNote, showNote } from "./store";
 import { ThreadLink, type Links, type Quote } from "./links";
@@ -39,43 +39,6 @@ export function Choice<K extends string>({
         ))}
       </SelectPopup>
     </Select>
-  );
-}
-
-export function QuickTask({ add, today }: { add: (text: string) => boolean; today: boolean }) {
-  const gt = useGT();
-  const [text, setText] = useState("");
-  return (
-    <form
-      className="flex w-full items-center gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!text.trim()) return;
-        if (add(text.trim())) setText("");
-        else
-          toastManager.add({
-            title: gt`Close the code block before adding a task.`,
-            type: "error",
-          });
-      }}
-    >
-      <Input
-        size="sm"
-        placeholder={today ? gt`Add to today…` : gt`Add a task…`}
-        aria-label={gt`Add a task`}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        type="submit"
-        disabled={!text.trim()}
-        aria-label={gt`Add a task`}
-      >
-        <PlusIcon />
-      </Button>
-    </form>
   );
 }
 
@@ -129,8 +92,7 @@ export function TaskRow({
               "block w-full text-left text-sm wrap-anywhere " +
               (task.done ? "text-muted-foreground line-through" : "")
             }
-            onClick={() => setExpanded(!expanded)}
-            aria-expanded={expanded}
+            onClick={() => showNote(note.id, task.line)}
           >
             {task.text}
           </button>
@@ -138,7 +100,7 @@ export function TaskRow({
             <button
               type="button"
               className="mt-1 block max-w-full truncate text-xs text-muted-foreground hover:underline"
-              onClick={() => showNote(note.id)}
+              onClick={() => showNote(note.id, task.line)}
             >
               {parent}
             </button>
@@ -157,7 +119,7 @@ export function TaskRow({
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1 text-muted-foreground pointer-fine:opacity-70 group-hover/task:opacity-100 focus-within:opacity-100">
+        <div className="flex shrink-0 items-center gap-1 text-muted-foreground pointer-fine:opacity-0 group-hover/task:opacity-100 focus-within:opacity-100">
           <Button
             variant="ghost-muted"
             size="icon-xs"
@@ -173,9 +135,7 @@ export function TaskRow({
             size="icon-xs"
             title={gt`Add to chat`}
             aria-label={gt`Add to chat`}
-            onClick={() =>
-              quote({ text: task.text, project: note.project, linked: (agent) => patch({ agent }) })
-            }
+            onClick={() => quote({ text: task.text, linked: (agent) => patch({ agent }) })}
           >
             <MessageSquarePlusIcon />
           </Button>

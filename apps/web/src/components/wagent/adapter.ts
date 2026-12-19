@@ -110,6 +110,15 @@ function threadFor(project: EnvironmentProject, session: Session) {
   };
 }
 
+// Older sidebars saved account:wagent-<encoded directory>:<encoded workgroup>.
+// Resolve even after the original directory has no remaining active sessions.
+export function wagentProjectKey(account: string, key: string): string {
+  const prefix = account + ":wagent-";
+  if (!key.startsWith(prefix)) return key;
+  const separator = key.indexOf(":", prefix.length);
+  return separator < 0 ? key : account + ":workgroup:" + key.slice(separator + 1);
+}
+
 export function projectCatalog(connection: string, catalog: WagentCatalog, origin?: string) {
   const environmentId = EnvironmentId.make("wagent-" + connection);
   // Companion groups its projects by cwd, but assigns a workgroup to each session.
@@ -125,7 +134,6 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
     project: string;
     nativeId: string | null | undefined;
   }[] = [];
-  const nameCounts = new Map<string, number>();
   const projects = catalog.projects
     .flatMap((source) => {
       const partitions = new Map<string, Session[]>();
@@ -157,14 +165,11 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
         const workspaceId = sessions[0]?.wagentWorkspaceId || undefined;
         const group = workspaceId ? groups.get(workspaceId) : undefined;
         const workspace = group?.name || sessions[0]?.wagentWorkspace || workspaceId || "";
-        const name = source.name || source.path;
-        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+        const name = source.name || inferProjectTitleFromPath(source.path) || source.path;
         const title = workspace && workspace !== name ? workspace + " / " + name : name;
         const createdAt = DateTime.formatIso(instant(sessions[0]?.createdAt));
         // Companion projects have no T3 asset endpoint. Use the same stable mark as local projects.
-        const { monogram, color } = deriveProjectIdentity(
-          source.name || inferProjectTitleFromPath(source.path),
-        );
+        const { monogram, color } = deriveProjectIdentity(name);
         const project: EnvironmentProject = {
           id: ProjectId.make(
             "wagent-" + encodeURIComponent(source.id) + (key ? ":" + encodeURIComponent(key) : ""),
@@ -179,9 +184,14 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
           updatedAt: createdAt,
         };
         const threads = sessions.map((session) => threadFor(project, session));
+        const latestActivity = threads.reduce(
+          (latest, thread) => (thread.updatedAt > latest ? thread.updatedAt : latest),
+          threads[0]!.updatedAt,
+        );
         return {
           project,
           name,
+          latestActivity,
           threads,
           workspaceId,
           workspace,
@@ -203,10 +213,7 @@ export function projectCatalog(connection: string, catalog: WagentCatalog, origi
   return {
     environmentId,
     archived,
-    projects: projects.map((entry) => ({
-      ...entry,
-      workspaceHint: (nameCounts.get(entry.name) ?? 0) > 1 ? entry.workspace : "",
-    })),
+    projects,
     rows,
     label: origin ? new URL(origin).host : fallback.displayName,
   };

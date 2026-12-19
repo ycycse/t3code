@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon, FolderIcon, FolderPlusIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
-import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { matchesSidebarProject, type SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { updateClientSettings } from "../../hooks/useSettings";
 import { randomUUID, cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -57,16 +57,18 @@ export function DirectoryRow({
 }
 
 export function ProjectDirectoryDialog({
+  resolveProjectKey,
   groups,
   onClose,
   onDone,
 }: {
+  resolveProjectKey: ((key: string) => string) | undefined;
   groups: readonly SidebarProjectSnapshot[];
   onClose: () => void;
   onDone: () => void;
 }) {
   const gt = useGT();
-  const [saved, save] = useProjectDirectories();
+  const [saved, save] = useProjectDirectories(resolveProjectKey);
   const [dirs, setDirs] = useState(saved);
   const [query, setQuery] = useState("");
   const [editing, edit] = useState("");
@@ -215,7 +217,11 @@ export function ProjectDirectoryDialog({
             />
             <div className="max-h-56 space-y-1 overflow-y-auto">
               {groups
-                .filter((g) => g.displayName.toLowerCase().includes(query.trim().toLowerCase()))
+                .filter((group) =>
+                  matchesSidebarProject(group, (text) =>
+                    text.toLowerCase().includes(query.trim().toLowerCase()),
+                  ),
+                )
                 .map((g) => (
                   <label
                     key={g.projectKey}

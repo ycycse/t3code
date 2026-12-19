@@ -44,11 +44,17 @@ export function useTerminalLayout(
   storageKey: string,
   targets: Map<string, Target>,
   hidden?: ReadonlySet<string>,
+  resolveProjectKey?: (key: string) => string,
 ) {
   const [list, save] = useLocalStorage(storageKey, [], placements);
   const marker = useRef<HTMLElement | null>(null);
   const byKey = new Map(Array.from(targets.values(), (target) => [target.key, target]));
-  function locate(entry: Position) {
+  function folderKey(key: string) {
+    if (!resolveProjectKey || !key.startsWith("folder:")) return key;
+    return "folder:" + resolveProjectKey(key.slice("folder:".length));
+  }
+  function locate(saved: Position) {
+    const entry = { ...saved, anchor: folderKey(saved.anchor), parent: folderKey(saved.parent) };
     const anchor = byKey.get(entry.anchor);
     if (
       anchor &&

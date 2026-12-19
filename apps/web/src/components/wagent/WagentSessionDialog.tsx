@@ -35,7 +35,7 @@ export function WagentSessionDialog({
 }: {
   connection: string;
   source?: WagentRow | undefined;
-  project?: { directory: string; workspaceId: string | undefined };
+  project?: { directory: string; workspaceId: string | undefined; workspaceName: string };
   onClose: () => void;
   onBrowse?: () => void;
   onCreated: (id: string) => void;
@@ -53,6 +53,7 @@ export function WagentSessionDialog({
   );
   const [cwd, setCwd] = useState(project?.directory);
   const [workspace, setWorkspace] = useState(project?.workspaceId);
+  const workspaceName = project?.workspaceName;
   const [account, setAccount] = useState<string>();
   const [launchSettings, setLaunchSettings] = useState<
     NonNullable<WagentCreation["launchSettings"]>
@@ -80,17 +81,22 @@ export function WagentSessionDialog({
       setAgents((value.harnesses ?? ["codex"]).filter(isHarness));
       setOptions(value);
       setCwd((previous) => previous ?? value.defaultCwd);
-      setWorkspace(
-        (previous) =>
-          previous ??
+      setWorkspace((previous) => {
+        if (previous) return previous;
+        if (workspaceName) {
+          const matches = value.workspaces.filter((group) => group.name === workspaceName);
+          return matches.length === 1 ? matches[0]?.id : undefined;
+        }
+        return (
           value.workspaces.find((w) => w.id === value.defaultWorkspaceId)?.id ??
-          value.workspaces[0]?.id,
-      );
+          value.workspaces[0]?.id
+        );
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, workspaceName]);
 
   const directories = [...new Set(catalog?.rows.map((row) => row.project.workspaceRoot))].filter(
     Boolean,
@@ -104,8 +110,11 @@ export function WagentSessionDialog({
     account ?? (options?.defaultAccountId || (harness === "deepseek" ? "" : "auto"));
   const accountReady = accounts.some((item) => item.value === accountId && !item.disabled);
   const directory = cwd?.trim() ?? "";
+  const workspaces = options?.workspaces ?? [];
+  const nameCounts = new Map<string, number>();
+  for (const { name } of workspaces) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
   const missingGroup =
-    options && workspace && !options.workspaces.some((group) => group.id === workspace);
+    options && (workspace || workspaceName) && !workspaces.some((group) => group.id === workspace);
   const ready = options && agents.includes(harness) && accountReady && directory && !missingGroup;
   const submit = async () => {
     if (busy || (!pending && !ready)) return;
@@ -236,11 +245,14 @@ export function WagentSessionDialog({
                       onChange={(e) => setName(e.target.value)}
                     />
                   </label>
-                  {!!options?.workspaces.length && (
+                  {!!workspaces.length && (
                     <WagentPicker
                       label={gt`Workgroup`}
                       value={workspace ?? ""}
-                      choices={options.workspaces.map((w) => ({ value: w.id, label: w.name }))}
+                      choices={workspaces.map(({ id, name }) => ({
+                        value: id,
+                        label: nameCounts.get(name) === 1 ? name : name + " · " + id,
+                      }))}
                       disabled={busy}
                       onChange={setWorkspace}
                     />

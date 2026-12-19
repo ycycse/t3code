@@ -1,6 +1,7 @@
 import { getClientSettings } from "../../hooks/useSettings";
 import { useNavigate } from "@tanstack/react-router";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import { deriveProjectIdentity } from "../../projectIdentity";
+import { wagentProjectKey, type WagentThreads } from "./adapter";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { Plus } from "lucide-react";
@@ -81,24 +82,47 @@ export function WagentConnectionButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-export function wagentFolder(
-  project: EnvironmentProject,
-  label: string,
-  account: string | null,
-): SidebarProjectSnapshot {
-  const projectKey = (account ?? project.environmentId) + ":" + project.id;
-  return {
-    ...project,
-    projectKey,
-    displayName: project.title,
-    groupedProjectCount: 1,
-    environmentPresence: "remote-only",
-    allRemoteMembersAreDesktopLocal: false,
-    allRemoteMembersAreWsl: false,
-    memberProjects: [{ ...project, physicalProjectKey: projectKey, environmentLabel: label }],
-    memberProjectRefs: [scopeProjectRef(project.environmentId, project.id)],
-    remoteEnvironmentLabels: [label],
-    pinned: false,
-    archived: false,
-  };
+// Companion indexes sessions by directory. A sidebar project follows the workgroup
+// across those directories, but each thread keeps its own physical project for files.
+export function wagentFolders(catalog: WagentThreads | null, account: string | null) {
+  const folders: SidebarProjectSnapshot[] = [];
+  if (!catalog) return { folders, resolveProjectKey: undefined };
+  const owner = account ?? catalog.environmentId;
+  const resolveProjectKey = (key: string) => wagentProjectKey(owner, key);
+  const byKey = new Map<string, WagentThreads["projects"]>();
+  for (const entry of catalog.projects) {
+    const key = resolveProjectKey(owner + ":" + entry.project.id);
+    const members = byKey.get(key);
+    if (members) members.push(entry);
+    else byKey.set(key, [entry]);
+  }
+  for (const [projectKey, members] of byKey) {
+    // Use the most recent directory for +, even if another directory sorts first.
+    const recent = members.reduce((a, b) => (a.latestActivity >= b.latestActivity ? a : b));
+    const displayName = recent.workspace || recent.name;
+    const { monogram, color } = deriveProjectIdentity(displayName);
+    folders.push({
+      ...recent.project,
+      projectKey,
+      displayName,
+      title: displayName,
+      projectIcon: { kind: "monogram", text: monogram, color },
+      groupedProjectCount: members.length,
+      environmentPresence: "remote-only",
+      allRemoteMembersAreDesktopLocal: false,
+      allRemoteMembersAreWsl: false,
+      memberProjects: members.map(({ project }) => ({
+        ...project,
+        physicalProjectKey: owner + ":" + project.id,
+        environmentLabel: catalog.label,
+      })),
+      memberProjectRefs: members.map(({ project }) =>
+        scopeProjectRef(project.environmentId, project.id),
+      ),
+      remoteEnvironmentLabels: [catalog.label],
+      pinned: false,
+      archived: false,
+    });
+  }
+  return { folders, resolveProjectKey };
 }

@@ -179,7 +179,11 @@ export function QuotePicker({
     return (
       <WagentSessionDialog
         connection={connection}
-        project={{ directory: group.project.workspaceRoot, workspaceId: group.workspaceId }}
+        project={{
+          directory: group.project.workspaceRoot,
+          workspaceId: group.workspaceId,
+          workspaceName: group.workspace,
+        }}
         onClose={close}
         onCreated={(id) => {
           const state = useWagent.getState();

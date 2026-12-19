@@ -13,8 +13,28 @@ const Directories = Schema.Array(
 export type ProjectDirectories = typeof Directories.Type;
 export type ProjectDirectory = ProjectDirectories[number];
 
-export function useProjectDirectories() {
-  return useLocalStorage("sidebar.project-directories", [], Directories);
+// Prior builds stored one key per (directory, workgroup). Keep the first manual
+// location when those entries coalesce. Disconnected accounts remain untouched.
+export function resolveDirectoryProjects(
+  dirs: ProjectDirectories,
+  resolveProjectKey: ((key: string) => string) | undefined,
+): ProjectDirectories {
+  if (!resolveProjectKey) return dirs;
+  const assigned = new Set<string>();
+  return dirs.map((dir) => ({
+    ...dir,
+    projects: dir.projects.flatMap((key) => {
+      const project = resolveProjectKey(key);
+      if (assigned.has(project)) return [];
+      assigned.add(project);
+      return [project];
+    }),
+  }));
+}
+
+export function useProjectDirectories(resolveProjectKey: ((key: string) => string) | undefined) {
+  const [saved, save] = useLocalStorage("sidebar.project-directories", [], Directories);
+  return [resolveDirectoryProjects(saved, resolveProjectKey), save] as const;
 }
 
 export function assignProject(dirs: ProjectDirectories, project: string, parent: string) {

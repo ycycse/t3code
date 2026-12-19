@@ -1,5 +1,11 @@
 import { expect, it } from "vite-plus/test";
-import { assignProject, projectTree, removeDirectory } from "./projectDirectories";
+import { projectCatalog, wagentProjectKey } from "../wagent/adapter";
+import {
+  assignProject,
+  projectTree,
+  removeDirectory,
+  resolveDirectoryProjects,
+} from "./projectDirectories";
 
 const root = { id: "a", name: "Work", parent: "", projects: ["offline"], collapsed: false };
 const child = { id: "b", name: "Research", parent: "a", projects: ["remote"], collapsed: false };
@@ -31,4 +37,28 @@ it("promotes child folders and preserves offline assignments across moves and re
       (row) => "folder" in row,
     ),
   ).toHaveLength(3);
+});
+
+it("keeps the first manual folder for a merged workgroup and preserves disconnected projects", () => {
+  const catalog = projectCatalog("login", {
+    projects: [
+      {
+        id: "/new:repo",
+        name: "repo",
+        path: "/new:repo",
+        sessions: [{ id: "s", title: "Test", archived: false, wagentWorkspaceId: "lab:1" }],
+      },
+    ],
+  });
+  const resolve = (key: string) => wagentProjectKey("user", key);
+  const current = resolve("user:" + catalog.projects[0]!.project.id);
+  const offline = "other:wagent-old:id%3Alab%3A1";
+  const dirs = [
+    { ...root, projects: [offline, "user:wagent-old:id%3Alab%3A1"] },
+    { ...child, projects: ["user:wagent-%2Fnew%3Arepo:id%3Alab%3A1", "user:wagent-ungrouped"] },
+  ];
+  const merged = resolveDirectoryProjects(dirs, resolve);
+  expect(merged.map((d) => d.projects)).toEqual([[offline, current], ["user:wagent-ungrouped"]]);
+  expect(resolveDirectoryProjects(merged, resolve)).toEqual(merged);
+  expect(resolveDirectoryProjects(dirs, undefined)).toBe(dirs);
 });

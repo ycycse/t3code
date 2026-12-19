@@ -39,7 +39,11 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  persistClientSettingsPatch,
+} from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
@@ -72,6 +76,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { SidebarRowLayoutRow } from "./settings/SidebarRowLayoutRow";
 import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
 import { useWagent } from "./wagent/store";
 import { projectCatalog } from "./wagent/adapter";
@@ -1357,6 +1362,102 @@ function overflowingParts(card: HTMLElement) {
 }
 
 describe("sidebar thread card layout", () => {
+  it("applies live layout edits to grouped and pinned threads and keeps preview grouping local", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    const repo = project("Notebook");
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(repo.environmentId);
+    stack.defer(() => vi.mocked(usePrimaryEnvironmentId).mockRestore());
+    vi.mocked(useProjects).mockReturnValue([repo]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      { ...threadShell(repo.id, 1), title: "Inside folder" },
+      { ...threadShell(repo.id, 2), title: "At the top", pinnedAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    const settings = {
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: true,
+      boringSidebarMultilineRows: false,
+      sidebarRowLayout: {
+        top: ["title:truncate", "spacer"],
+        middle: ["projectIcon", "projectName", "time"],
+        bottom: ["agents"],
+        keep: ["middle", "bottom"],
+      },
+    };
+    __setClientSettingsForTests(settings);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <SidebarRowLayoutRow />
+      </SidebarProvider>,
+    );
+    const nested = screen.getByRole("button", { name: /^Inside folder/ });
+    const pin = screen.getByRole("button", { name: /^At the top/ });
+    expect(nested.element().getAttribute("data-sidebar-parent")).toMatch(/^folder:/);
+    expect(
+      pin.element().closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section"),
+    ).toBe("pinned");
+    for (const row of [nested, pin]) {
+      const projectName = row
+        .getByText("Notebook", { exact: true })
+        .element()
+        .getBoundingClientRect();
+      const title = row
+        .getByText(/Inside folder|At the top/)
+        .element()
+        .getBoundingClientRect();
+      expect(projectName.top).toBeGreaterThan(title.bottom);
+    }
+    const height = nested.element().getBoundingClientRect().height;
+    await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+    const dialog = page.getByRole("dialog");
+    const toggle = dialog.getByRole("button", { name: "Group by project" });
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    const folders = () => dialog.element().querySelectorAll("[data-project-folder]");
+    expect(folders().length).toBeGreaterThan(0);
+    await userEvent.click(toggle);
+    expect(folders()).toHaveLength(0);
+    expect(getClientSettings().boringSidebarEnabled).toBe(true);
+    await userEvent.click(toggle);
+    const previewIcons = () =>
+      dialog.element().querySelectorAll('[data-thread-item] [data-slot="project-monogram"]');
+    expect(previewIcons().length).toBeGreaterThan(1);
+    await act(async () => {
+      await persistClientSettingsPatch(
+        {
+          sidebarRowLayout: {
+            top: ["title:truncate", "spacer", "time"],
+            middle: [],
+            bottom: [],
+            hidden: [
+              "projectIcon",
+              "projectName",
+              "environment",
+              "branch",
+              "agents",
+              "terminals",
+              "subagents",
+              "issues",
+              "pullRequest",
+            ],
+          },
+        },
+        async () => {},
+      );
+    });
+    expect(previewIcons()).toHaveLength(0);
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+    for (const row of [nested, pin]) {
+      expect(row.element().textContent).not.toContain("Notebook");
+      expect(row.element().getBoundingClientRect().height).toBeLessThan(height);
+    }
+  });
   const states = ["plain", "long", "linked", "working", "pinned"] as const;
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
@@ -1920,5 +2021,12 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+    const snoozed = screen.getByRole("button", { name: /^snoozed-1/ });
+    await expect
+      .element(snoozed.getByRole("button", { name: "Wake thread now" }))
+      .toBeInTheDocument();
+    await expect
+      .element(snoozed.getByRole("button", { name: "Settle thread" }))
+      .not.toBeInTheDocument();
   });
 });

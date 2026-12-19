@@ -19,7 +19,7 @@ import {
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { shortcutLabelForCommand } from "~/keybindings";
-import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
+import { matchesSidebarProject, type SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { textDirection } from "~/textDirection";
 import { ProjectRowActions } from "../ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
@@ -153,7 +153,9 @@ export function SidebarProjectScopeMenu({
           const project = projectGroupByScopeKey.get(key);
           return (
             project !== undefined &&
-            baseFilter.contains(project.displayName.normalize("NFC"), normalizedQuery)
+            matchesSidebarProject(project, (text) =>
+              baseFilter.contains(text.normalize("NFC"), normalizedQuery),
+            )
           );
         });
 

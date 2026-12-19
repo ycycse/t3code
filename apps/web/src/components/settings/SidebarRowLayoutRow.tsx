@@ -49,7 +49,14 @@ import {
   useEnvironmentMachines,
   usePrimaryEnvironmentId,
 } from "../../state/environments";
-import { projectGroupsSpanEnvironments } from "../../sidebarProjectGrouping";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { SidebarProjectFolderHeader } from "../sidebar/SidebarProjectFolderHeader";
+import { useIsClientHostEnvironment } from "../../state/clientHostEnvironment";
+import { LOCAL_DEVICE_ICON } from "../ProjectLabel";
+import {
+  buildSidebarProjectSnapshots,
+  projectGroupsSpanEnvironments,
+} from "../../sidebarProjectGrouping";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SidebarThreadRow, detachedRowDefaults } from "../sidebar/SidebarThreadRow";
@@ -693,12 +700,17 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const gt = useGT();
   const m = useMessages();
   const environmentId = usePrimaryEnvironmentId();
+  const localHost = useIsClientHostEnvironment(environmentId);
   const multiplePullRequestsSupported = useSupportsMultiplePullRequests(environmentId);
   const environments = useEnvironmentIdentities();
   const machines = useEnvironmentMachines();
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const spansEnvironments = projectGroupsSpanEnvironments(useSidebarProjectGroups());
+  const settings = useClientSettings(selectProjectGroupingSettings);
+  const groupedByDefault = useClientSettings((s) => s.boringSidebarEnabled);
+  const [grouped, setGrouped] = useState(groupedByDefault);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [several, setSeveral] = useState<boolean | null>(null);
   const [seed, setSeed] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -719,6 +731,72 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const { layout } = props;
   const localLabel =
     environments.find((environment) => environment.environmentId === environmentId)?.label ?? null;
+  const card = (sample: (typeof threads)[number]) => (
+    <SidebarThreadRow
+      key={sample.thread.id}
+      {...detachedRowDefaults}
+      thread={sample.thread}
+      variant={grouped && !sample.pinned ? "folder" : "card"}
+      layout={layout}
+      settlementSupported
+      snoozeSupported
+      pinningSupported
+      multiplePullRequestsSupported={multiplePullRequestsSupported}
+      isPinned={sample.pinned}
+      wokeAt={sample.wokeAt}
+      isActive={sample.thread.id === selectedId}
+      isRouteThread={false}
+      environmentLabel={
+        showsEnvironments && sample.remote
+          ? gt({ context: "sample computer name" })`Studio Mac`
+          : localHost
+            ? null
+            : localLabel
+      }
+      environmentMachine={
+        showsEnvironments && sample.remote ? "laptop" : (machines.get(environmentId) ?? "server")
+      }
+      sourceIcon={localHost && !(showsEnvironments && sample.remote) && LOCAL_DEVICE_ICON}
+      project={sample.project}
+      projectDisplayName={sample.project.title}
+      providerEntryByInstanceId={entries}
+      timestampFormat={timestampFormat}
+    />
+  );
+  const previewRows = threads.filter((sample) => !grouped || sample.pinned).map(card);
+  if (grouped) {
+    const unpinned = threads.filter((sample) => !sample.pinned);
+    const groups = buildSidebarProjectSnapshots(
+      {
+        projects: [...new Set(unpinned.map((sample) => sample.project))],
+        settings,
+        primaryEnvironmentId: environmentId,
+        resolveEnvironmentLabel: () => localLabel,
+      },
+      m,
+    );
+    for (const group of groups) {
+      const samples = unpinned.filter((sample) =>
+        group.memberProjects.some((member) => member.id === sample.project.id),
+      );
+      const collapsed = closed.has(group.projectKey);
+      previewRows.push(
+        <SidebarProjectFolderHeader
+          key={group.projectKey}
+          group={group}
+          sourceIcon={localHost && LOCAL_DEVICE_ICON}
+          collapsed={collapsed}
+          hiddenThreads={collapsed ? samples.map((sample) => sample.thread) : []}
+          onToggle={() => {
+            const next = new Set(closed);
+            if (!next.delete(group.projectKey)) next.add(group.projectKey);
+            setClosed(next);
+          }}
+        />,
+      );
+      if (!collapsed) previewRows.push(...samples.map(card));
+    }
+  }
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -726,6 +804,16 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
           <T>Preview</T>
         </span>
         <span className="flex flex-wrap items-center gap-1">
+          <Button
+            type="button"
+            size="xs"
+            variant={grouped ? "secondary" : "ghost-muted"}
+            aria-pressed={grouped}
+            onClick={() => setGrouped(!grouped)}
+          >
+            <FolderIcon aria-hidden />
+            <T>Group by project</T>
+          </Button>
           {[false, true].map((value) => (
             <Button
               key={String(value)}
@@ -761,6 +849,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
             role="presentation"
             className="flex flex-col p-1"
             onClickCapture={(event) => {
+              if ((event.target as Element).closest("[data-project-folder]")) return;
               event.preventDefault();
               event.stopPropagation();
               const row = (event.target as Element).closest<HTMLElement>("[data-thread-item]");
@@ -776,37 +865,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
               event.stopPropagation();
             }}
           >
-            {threads.map((sample) => (
-              <SidebarThreadRow
-                key={sample.thread.id}
-                {...detachedRowDefaults}
-                thread={sample.thread}
-                variant="card"
-                layout={layout}
-                settlementSupported
-                snoozeSupported
-                pinningSupported
-                multiplePullRequestsSupported={multiplePullRequestsSupported}
-                isPinned={sample.pinned}
-                wokeAt={sample.wokeAt}
-                isActive={sample.thread.id === selectedId}
-                isRouteThread={false}
-                environmentLabel={
-                  showsEnvironments && sample.remote
-                    ? gt({ context: "sample computer name" })`Studio Mac`
-                    : localLabel
-                }
-                environmentMachine={
-                  showsEnvironments && sample.remote
-                    ? "laptop"
-                    : (machines.get(environmentId) ?? "server")
-                }
-                project={sample.project}
-                projectDisplayName={sample.project.title}
-                providerEntryByInstanceId={entries}
-                timestampFormat={timestampFormat}
-              />
-            ))}
+            {previewRows}
           </ul>
           <PreviewWidthHandle
             width={width}

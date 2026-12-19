@@ -55,6 +55,16 @@ export interface SidebarProjectSnapshot extends Project {
   archived: boolean;
 }
 
+export function matchesSidebarProject(
+  group: SidebarProjectSnapshot,
+  matches: (text: string) => boolean,
+) {
+  return (
+    matches(group.displayName) ||
+    group.memberProjects.some((member) => matches(member.title) || matches(member.workspaceRoot))
+  );
+}
+
 export function projectGroupsSpanEnvironments(
   groups: ReadonlyArray<Pick<SidebarProjectSnapshot, "memberProjects">>,
 ): boolean {

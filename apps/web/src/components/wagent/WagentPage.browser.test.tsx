@@ -602,26 +602,28 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
   await expect.element(alpha).toBeVisible();
   const folder = screen.container.querySelector("[data-project-folder]")!;
   await expectWillMark(folder);
-  expect(folder.querySelector('[data-slot="project-monogram"]')?.textContent).toBe("SE");
-  expect(alpha.element().querySelector('[data-slot="project-monogram"]')).toBeNull();
+  expect(folder).toHaveAccessibleName("Team");
+  expect(folder.textContent).not.toContain("Sample");
   const folderName = screen
-    .getByText("Sample", { exact: true })
+    .getByText("Team", { exact: true })
     .all()
     .find((label) => folder.contains(label.element()))!;
-  const childTitle = alpha.getByText("Alpha", { exact: true });
-  expect(folder).toHaveAccessibleName(/^Team \/ Sample/);
-  expect(folder.textContent).not.toContain("Team");
-  await userEvent.hover(folder);
-  await expect.element(page.getByText("Team / Sample", { exact: true })).toBeVisible();
-  await userEvent.unhover(folder);
-  const nameBox = folderName.element().getBoundingClientRect();
   expect(folder.querySelector(".lucide-chevron-down")!.getBoundingClientRect().right).toBeLessThan(
-    nameBox.left,
+    folderName.element().getBoundingClientRect().left,
   );
-  expect(childTitle.element().getBoundingClientRect().left - nameBox.left).toBeGreaterThanOrEqual(
-    8,
+  await expectWillMark(alpha.element());
+  const directory = alpha.getByText("Sample", { exact: true });
+  await expect.element(directory).toBeVisible();
+  const childTitle = alpha.getByText("Alpha", { exact: true });
+  expect(childTitle.element().getBoundingClientRect().left).toBeGreaterThan(
+    folderName.element().getBoundingClientRect().left,
   );
-  expect(alpha.element().querySelector('img[src*="will-symbol"]')).toBeNull();
+  expect(parseFloat(getComputedStyle(directory.element()).fontSize)).toBeLessThan(
+    parseFloat(getComputedStyle(childTitle.element()).fontSize),
+  );
+  await userEvent.hover(alpha);
+  await expect.element(page.getByText("/sample", { exact: true })).toBeVisible();
+  await userEvent.unhover(alpha);
   await act(async () => {
     await refreshCatalog("c");
   });
@@ -641,14 +643,17 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
     );
   });
   const pin = screen.getByRole("button", { name: /^Beta/ });
-  await expect.element(pin).toHaveAttribute("data-testid", "sidebar-row-pinned");
+  await expect.element(pin.getByText("Team / Sample", { exact: true })).toBeVisible();
+  expect(
+    pin.element().closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section"),
+  ).toBe("pinned");
   await expectWillMark(pin.element());
   await userEvent.hover(pin);
   await expect.element(page.getByText(/Beta.*Team \/ Sample/)).toBeVisible();
   expect(pin.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe("SE");
-  expect(pin.element().getBoundingClientRect().height).toBeCloseTo(32, 0);
   await pin.getByRole("button", { name: "Unpin thread" }).click();
-  await expect.element(pin).toHaveAttribute("data-testid", "sidebar-row-folder");
+  await expect.element(pin.getByText("Sample", { exact: true })).toBeVisible();
+  expect(pin.element().getAttribute("data-sidebar-parent")).toMatch(/^folder:/);
 });
 
 it("keeps a shelf with only WAgent rows, preserves drafts and wakes on new remote activity", async () => {
@@ -1445,7 +1450,7 @@ it("turns off shared sessions, including the current route and a late login, unt
   expect(useWagent.getState().drafts.size).toBe(0);
 });
 
-it("filters same-directory workgroups and prefills the selected folder", async () => {
+it("groups by workgroup across directories, isolates shared paths and prefills the most recent directory", async () => {
   using stack = new DisposableStack();
   const settings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(settings));
@@ -1466,7 +1471,22 @@ it("filters same-directory workgroups and prefills the selected folder", async (
           title: "Session " + w.id,
           archived: false,
           wagentWorkspaceId: w.id,
+          updatedAt: 1700000000,
         })),
+      },
+      {
+        id: "other",
+        name: "Training",
+        path: "/training",
+        sessions: [
+          {
+            id: "c",
+            title: "Session c",
+            archived: false,
+            wagentWorkspaceId: "b",
+            updatedAt: 1700001000,
+          },
+        ],
       },
     ],
   };
@@ -1486,35 +1506,106 @@ it("filters same-directory workgroups and prefills the selected folder", async (
   });
   useWagent.setState({ connection: "c", catalog: projectCatalog("c", catalog), selected: "b" });
   await using screen = await renderPage();
-  const sidebar = screen.getByRole("navigation");
+  const sidebar = screen.getByRole("navigation", { name: "", exact: true });
   const projects = sidebar.getByRole("combobox", { name: /^Projects/ });
   await projects.click();
   await page.getByRole("switch", { name: "Group by project" }).click();
-  await page.getByRole("option", { name: /Beta \/ Repo/ }).click();
-  const beta = sidebar.getByRole("button", { name: "New thread in Beta / Repo" });
+  await page.getByLabelText("Search projects", { exact: true }).fill("training");
+  await expect.element(page.getByRole("option", { name: /^Alpha/ })).not.toBeInTheDocument();
+  await page.getByRole("option", { name: /^Beta/ }).click();
+  const beta = sidebar.getByRole("button", { name: "New thread in Beta" });
   await expect.element(beta).toBeInTheDocument();
   await expect.element(sidebar.getByRole("button", { name: /^Session a/ })).not.toBeInTheDocument();
-  await expect.element(sidebar.getByRole("button", { name: /^Session b/ })).toBeVisible();
+  const session = (id: string) =>
+    sidebar.getByRole("button", { name: new RegExp("^Session " + id) });
+  await expect.element(session("b").getByText("Repo", { exact: true })).toBeVisible();
+  await expect.element(session("c").getByText("Training", { exact: true })).toBeVisible();
+  const folderNames = () =>
+    Array.from(sidebar.element().querySelectorAll("[data-project-folder]"), (node) =>
+      node.getAttribute("aria-label"),
+    );
+  await expect.poll(folderNames).toEqual(["Beta"]);
+  const betaHeader = sidebar.getByRole("button", { name: "Beta", exact: true });
+  const parent = betaHeader.element().getAttribute("data-sidebar-row");
+  expect(parent).toMatch(/^folder:/);
+  for (const id of ["b", "c"])
+    expect(session(id).element().getAttribute("data-sidebar-parent")).toBe(parent);
+  await userEvent.hover(session("b"));
+  await expect.element(page.getByText("/repo", { exact: true })).toBeVisible();
+  await userEvent.unhover(session("b"));
   await projects.click();
   await userEvent.keyboard("{Shift>}");
-  await page.getByRole("option", { name: /Alpha \/ Repo/ }).click();
+  await page.getByRole("option", { name: /^Alpha/ }).click();
   await userEvent.keyboard("{/Shift}{Escape}");
   await expect
-    .element(sidebar.getByRole("button", { name: "New thread in Alpha / Repo" }))
+    .element(sidebar.getByRole("button", { name: "New thread in Alpha" }))
     .toBeInTheDocument();
   await expect.element(beta).toBeInTheDocument();
-  for (const workspace of workspaces) {
-    const header = sidebar.getByRole("button", { name: workspace.name + " / Repo", exact: true });
-    await expect.element(header.getByText(workspace.name, { exact: true })).toBeVisible();
-    await expect.element(header.getByText("Repo", { exact: true })).toBeVisible();
-  }
+  await expect.poll(folderNames).toEqual(["Alpha", "Beta"]);
+  const alphaHeader = sidebar.getByRole("button", { name: "Alpha", exact: true });
+  await expect.element(alphaHeader.getByText("Alpha", { exact: true })).toBeVisible();
+  await expect.element(betaHeader.getByText("Beta", { exact: true })).toBeVisible();
+  await alphaHeader.click();
+  await expect.element(session("a")).not.toBeInTheDocument();
+  await expect.element(session("b")).toBeVisible();
+  await expect.element(session("c")).toBeVisible();
   await beta.click();
   const dialog = page.getByRole("dialog");
-  await expect.element(dialog.getByLabelText("Remote directory")).toHaveValue("/repo");
+  await expect.element(dialog.getByLabelText("Remote directory")).toHaveValue("/training");
   await expect
     .element(dialog.getByRole("combobox", { name: "Workgroup" }))
     .toHaveTextContent("Beta");
 });
+
+it.each([false, true])(
+  "uses a legacy workgroup by name only when unambiguous (duplicate %s)",
+  async (duplicate) => {
+    using stack = new DisposableStack();
+    const settings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(settings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const workspaces = [
+      { id: "a", name: "Default" },
+      { id: "b", name: "Team" },
+    ];
+    if (duplicate) workspaces.push({ id: "c", name: "Team" });
+    const catalog = {
+      projects: [
+        {
+          id: "p",
+          name: "Repo",
+          path: "/repo",
+          sessions: [{ id: "legacy", title: "Original", archived: false, wagentWorkspace: "Team" }],
+        },
+      ],
+    };
+    using _bridge = desktop(async (input) => {
+      if (input.op === "options")
+        return {
+          type: "options",
+          options: { workspaces, defaultCwd: "/default", defaultWorkspaceId: "a", accounts: [] },
+        };
+      if (input.op === "catalog") return { type: "catalog", catalog };
+      return { type: "closed" };
+    });
+    useWagent.setState({ connection: "c", catalog: projectCatalog("c", catalog) });
+    await using screen = await renderPage();
+    await screen.getByRole("button", { name: "New thread in Team" }).click();
+    const dialog = page.getByRole("dialog");
+    const picker = dialog.getByRole("combobox", { name: "Workgroup" });
+    const create = dialog.getByRole("button", { name: "Create and open", exact: true });
+    if (duplicate) {
+      await expect
+        .element(dialog.getByRole("alert"))
+        .toHaveTextContent("Workgroup unavailable. Choose another workgroup.");
+      await expect.element(create).toBeDisabled();
+      await picker.click();
+      await page.getByRole("option", { name: "Team · c" }).click();
+    }
+    await expect.element(picker).toHaveTextContent(duplicate ? "Team · c" : "Team");
+    await expect.element(create).toBeEnabled();
+  },
+);
 
 function temporaryFixture(kind = "codex", questions = false) {
   const session = { id: "main", title: "Main", archived: false, wagentKind: kind };

@@ -37,8 +37,6 @@ export function sidebarFolderRowId(projectKey: string) {
 
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
-  name: string;
-  workspaceHint: string;
   parent?: string;
   sourceIcon?: ReactNode;
   collapsed: boolean;
@@ -116,21 +114,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="flex-1 gap-1.5"
         >
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span
-              className="truncate text-xs font-medium text-sidebar-foreground/80"
-              dir={textDirection(props.name)}
-            >
-              {props.name}
-            </span>
-            {props.workspaceHint && (
-              <span
-                className="max-w-[40%] shrink-0 truncate text-2xs text-sidebar-muted-foreground"
-                dir="auto"
-              >
-                {props.workspaceHint}
-              </span>
-            )}
+          <span
+            className="truncate text-xs font-semibold text-sidebar-foreground/85"
+            dir={textDirection(group.displayName)}
+          >
+            {group.displayName}
           </span>
         </ProjectLabel>
         {dot ? (

@@ -287,7 +287,7 @@ import {
 import { useTerminalLayout, type TerminalTargets } from "./terminal/terminalLayout";
 import { openWorkspaceTmux } from "./terminal/useTerminalWorkspace";
 import { WagentSessionDialog } from "./wagent/WagentSessionDialog";
-import { wagentFolder, WagentConnectionButton, useOpenWagent } from "./wagent/WagentSidebar";
+import { wagentFolders, WagentConnectionButton, useOpenWagent } from "./wagent/WagentSidebar";
 import { WagentSourceIcon } from "./wagent/WagentIcon";
 import {
   organizeWagent,
@@ -521,6 +521,7 @@ function useSidebarThreads(input: {
   readonly departingThreadKey: string | null;
   // Set in boring mode: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
+  readonly resolveProjectKey: ((key: string) => string) | undefined;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
 }) {
@@ -625,8 +626,13 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
-  const [directories, setDirectories] = useProjectDirectories();
+  const [directories, setDirectories] = useProjectDirectories(input.resolveProjectKey);
   const assigned = new Set(directories.flatMap((dir) => dir.projects));
+  // Shared workgroups can have identical directories. A cwd must not link their collapse state.
+  const expansionKeys = (group: SidebarProjectSnapshot) =>
+    group.environmentId === input.wagentId
+      ? [group.projectKey, ...group.memberProjects.map((member) => member.physicalProjectKey)]
+      : sidebarFolderExpansionKeys(group);
   const grouped =
     folderGroups === null
       ? null
@@ -637,7 +643,7 @@ function useSidebarThreads(input: {
         ).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
-            sidebarFolderExpansionKeys(folder.group),
+            expansionKeys(folder.group),
           );
           const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
           // A closed folder previews nothing; either way the open thread stays listed.
@@ -711,7 +717,7 @@ function useSidebarThreads(input: {
         list.map((d) => (d.id === id ? { ...d, collapsed: !d.collapsed } : d)),
       ),
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
-      const keys = sidebarFolderExpansionKeys(group);
+      const keys = expansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
     toggleProjectFolderShowAll: (projectKey: string) =>
@@ -1140,7 +1146,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
-  const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1247,10 +1252,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
-  const remoteFolders =
-    remoteCatalog?.projects.map(({ project }) =>
-      wagentFolder(project, remoteCatalog.label, accountKey),
-    ) ?? [];
+  const { folders: remoteFolders, resolveProjectKey } = wagentFolders(remoteCatalog, accountKey);
   const scopeGroups = [...pickableProjectGroups(projectGroups), ...remoteFolders];
   const [organizing, setOrganizing] = useState(false);
   const [newRemoteProject, setNewRemoteProject] = useState<SidebarProjectSnapshot | null>(null);
@@ -1266,7 +1268,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenScopeProjectKeys,
   } = resolveSidebarProjectScope({
     groups: [...projectGroups, ...remoteFolders],
-    keys: persistedProjectScopeKeys,
+    keys: resolveProjectKey
+      ? persistedProjectScopeKeys.map(resolveProjectKey)
+      : persistedProjectScopeKeys,
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
@@ -1505,6 +1509,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeysById,
     activeKeysById,
   } = useSidebarThreads({
+    resolveProjectKey,
     wagentId: visibleRemote?.environmentId,
     projectScopeKey,
     scopedProjectKeys,
@@ -1683,6 +1688,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     "sidebar.terminals." + terminalHost + (tree ? ".projects" : ".flat"),
     targets,
     tree?.hidden,
+    resolveProjectKey,
   );
   const searchResults = isSearchingThreads
     ? [...tmuxSessions, ...threadTitleResults, ...threadContentResults]
@@ -3825,6 +3831,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           project={{
             directory: newRemote.project.workspaceRoot,
             workspaceId: newRemote.workspaceId,
+            workspaceName: newRemote.workspace,
           }}
           onClose={() => setNewRemoteProject(null)}
           onCreated={(id) => {
@@ -3835,6 +3842,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )}
       {organizing && (
         <ProjectDirectoryDialog
+          resolveProjectKey={resolveProjectKey}
           groups={scopeGroups}
           onDone={() => {
             setOrganizing(false);
@@ -4122,22 +4130,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
                         const external = remoteProject(thread);
-                        const isCard =
-                          section === "active" || section === "pinned" || section === "working";
                         const outline = outlines.get(threadKey);
-                        const rowVariant = outline
-                          ? "outline"
-                          : folderRow
-                            ? folderRowsMultiline
-                              ? "folder-multiline"
-                              : "folder"
-                            : section === "pinned" &&
-                                projectFolders !== null &&
-                                !folderRowsMultiline
-                              ? "pinned"
-                              : isCard
-                                ? "card"
-                                : "slim";
                         return (
                           <MemoSortableThreadRow
                             key={threadKey}
@@ -4152,9 +4145,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             {...(external && {
                               detached: true,
                               unreadOverride: remoteUnread.get(thread.id) ?? false,
-                              sourceIcon: !folderRow && <WagentSourceIcon />,
+                              sourceIcon: <WagentSourceIcon />,
+                              directoryName: folderRow
+                                ? remoteProjects.get(thread.projectId)?.name
+                                : undefined,
                             })}
-                            variant={rowVariant}
+                            variant={outline ? "outline" : folderRow ? "folder" : "card"}
                             lastInGroup={
                               outline?.collapsed === true || outline?.members.at(-1) === thread
                             }
@@ -4417,7 +4413,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             const folderRow = sidebarFolderRowId(folder.group.projectKey);
                             const shared =
                               folder.group.environmentId === visibleRemote?.environmentId;
-                            const remote = shared ? remoteProjects.get(folder.group.id) : undefined;
                             const sourceIcon = shared ? (
                               <WagentSourceIcon />
                             ) : (
@@ -4432,8 +4427,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 key={`project-folder:${folder.group.projectKey}`}
                                 parent={row.parent}
                                 group={folder.group}
-                                name={remote?.name ?? folder.group.displayName}
-                                workspaceHint={remote?.workspaceHint ?? ""}
                                 collapsed={folder.collapsed}
                                 hiddenThreads={folder.hiddenThreads}
                                 onToggle={toggleProjectFolder}

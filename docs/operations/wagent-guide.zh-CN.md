@@ -16,6 +16,8 @@
 2. 只用本地功能时，打开一个本机项目即可。需要共享会话时，点击侧栏搜索框旁的紫色图标，或在本机的 **设置 → 智能体提供方 → WAgent** 中连接。输入自己部署的 Companion 根地址，例如 `https://companion.example.org`，不要附加路径、查询参数或账号。优先使用 HTTPS。
 3. 登录后可从侧栏打开共享会话，点紫色加号新建远端会话。只筛选了一个 WAgent 项目时，铅笔按钮也会在该远端项目新建会话。要引用终端输出，打开 **终端工作区**，选中输出并右键选择 **添加到聊天**，检查目标和内容后再发送。在本地项目或支持文件浏览的 WAgent 会话中按 **⌘O** 可打开文件阅读器。
 
+默认勾选「在此设备上保持登录」。桌面端用系统安全存储加密保存当前 Companion 的会话凭据，不保存密码。重启后会自动验证会话并恢复侧栏。临时断网可点击「重试」。在共用电脑上可取消勾选，关闭应用后需重新登录。点「断开连接」或在设置里关闭 WAgent 会清除本机保存的会话。若 Companion 重启或会话被撤销，需要再次登录。
+
 桌面端通过 HTTP 和 SSE 访问 Companion。安装或更新桌面端不会安装或升级服务器。默认数据目录为 `~/Library/Application Support/T3 WAgent/profile`。从 Build 11 起，应用菜单里的 **检查更新** 读取本仓库的最新正式版，安装前会请你确认重启。先保存草稿。
 
 更多操作见 [共享会话和权限](../user/remote-access.md#wagent-shared-sessions-on-desktop) 与 [tmux、分离和结束会话](../user/terminal.md#independent-terminal-workspace)。

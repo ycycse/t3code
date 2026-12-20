@@ -24,6 +24,8 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
@@ -57,6 +59,8 @@ import {
   type TemporaryChat,
   organizeWagent,
   loginWagent,
+  restoreWagent,
+  disconnectWagent,
   refreshCatalog,
   useWagent,
   type Problem,
@@ -69,6 +73,7 @@ function Login() {
   const [saved, saveAddress] = useLocalStorage("wagent.origin", "", Schema.String);
   const [origin, setOrigin] = useState(saved);
   const drafts = useWagent((s) => s.drafts);
+  const restore = useWagent((s) => s.restore);
   const [busy, setBusy] = useState(false);
   const error = useWagent((s) => s.error);
   const connect = async (event: FormEvent<HTMLFormElement>) => {
@@ -77,13 +82,19 @@ function Login() {
     const data = new FormData(event.currentTarget);
     const username = String(data.get("username"));
     setBusy(true);
-    const address = await loginWagent({
+    const login = await loginWagent({
       op: "login",
       origin: origin.trim(),
       username,
       password: String(data.get("password")),
+      remember: data.has("remember"),
     });
-    if (address) saveAddress(address);
+    if (login) saveAddress(login.origin);
+    if (login?.rememberFailed)
+      toastManager.add({
+        type: "warning",
+        title: gt`Signed in, but this device could not save the session.`,
+      });
     setBusy(false);
   };
 
@@ -132,7 +143,21 @@ function Login() {
           <T>Password</T>
           <Input required name="password" type="password" autoComplete="off" />
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox name="remember" defaultChecked />
+          <T>Stay signed in on this device</T>
+        </label>
         {error && <ProblemNotice code={error} />}
+        {restore === "retry" && (
+          <Button
+            type="button"
+            disabled={busy}
+            variant="outline"
+            onClick={() => void restoreWagent(true)}
+          >
+            <T>Retry</T>
+          </Button>
+        )}
         {Array.from(drafts.values()).some((draft) => draft.text) && (
           <details className="text-sm">
             <summary className="cursor-pointer">
@@ -505,8 +530,7 @@ function Header({
               <MenuSeparator />
               <MenuItem
                 onClick={() => {
-                  useWagent.setState(useWagent.getInitialState());
-                  void call({ op: "logout", connection });
+                  disconnectWagent(connection);
                 }}
               >
                 <LogOut />
@@ -528,6 +552,11 @@ export function WagentPage() {
 }
 
 function WagentWorkspace() {
+  const restoring = useWagent((s) => s.restore === "pending" || s.restore === "initial");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Direct routes also work when the mobile or collapsed sidebar is unmounted.
+  useEffect(() => {
+    void restoreWagent();
+  }, []);
   const connection = useWagent((s) => s.connection);
   const row = useWagent((s) => s.catalog?.rows.find(({ thread }) => thread.id === s.selected));
   const side = useWagent((s) => s.side);
@@ -560,6 +589,14 @@ function WagentWorkspace() {
             <p className="m-auto">
               <T>Open WAgent in the desktop app.</T>
             </p>
+          ) : !connection && restoring ? (
+            <div
+              role="status"
+              className="m-auto flex items-center gap-2 text-sm text-muted-foreground"
+            >
+              <Spinner />
+              {gt`Connecting…`}
+            </div>
           ) : !connection ? (
             <Login />
           ) : (

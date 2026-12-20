@@ -32,6 +32,8 @@ import * as NodeUtil from "node:util";
 import * as Schema from "effect/Schema";
 import { settingsOutcome, validSettings } from "./runtime.ts";
 
+import type { WagentSession, WagentSessionStore } from "./session.ts";
+
 const decodeCapabilities = Schema.decodeUnknownSync(
   Schema.Struct({ capabilities: Schema.Array(Schema.String) }),
 );
@@ -95,10 +97,8 @@ const decodeContext = Schema.decodeUnknownSync(
 );
 
 type Failure = Extract<WagentResponse, { type: "error" }>;
-type Connection = {
+type Connection = WagentSession & {
   id: string;
-  origin: string;
-  cookie: string;
   scope: string;
   stop: AbortController;
   watch?: AbortController;
@@ -708,11 +708,13 @@ async function send(
 export type WagentWebLogin = Pick<Connection, "id" | "origin" | "cookie" | "stop">;
 export function createWagentClient(
   openWeb?: (login: WagentWebLogin, sessionId?: string) => Promise<void>,
+  sessions?: WagentSessionStore,
 ) {
   let active: Connection | undefined;
   let enabled = true;
   let pending: AbortController | undefined;
   const disconnect = () => {
+    sessions?.clear();
     pending?.abort();
     pending = undefined;
     const client = active;
@@ -723,26 +725,42 @@ export function createWagentClient(
     return request({ ...client, stop: new AbortController() }, "/auth/logout", {}, 5000);
   };
 
-  const setEnabled = (value: boolean) => {
-    enabled = value;
-    if (!enabled) void disconnect()?.catch(() => undefined);
+  const setEnabled = (value: boolean | undefined) => {
+    // Unreadable settings block access but aren't a request to forget the login.
+    enabled = value === true;
+    if (value === false) void disconnect()?.catch(() => undefined);
   };
 
-  const dispatch = async (input: WagentRequest): Promise<WagentResponse> => {
-    if (!enabled) return { type: "error", code: "unavailable" };
+  function expire(client: Connection) {
+    sessions?.clear();
+    client.stop.abort();
+    if (client === active) active = undefined;
+  }
+
+  async function connect(
+    input: Extract<WagentRequest, { op: "login" | "restore" }>,
+  ): Promise<WagentResponse> {
+    // Reloading a renderer keeps the live handle. A cold start negotiates
+    // a fresh draft scope at the origin bound to the encrypted cookie.
+    const live = input.op === "restore" ? active : undefined;
+    const auth = input.op === "login" ? input : (live ?? sessions?.read());
+    if (!auth) return { type: "closed" };
+    const client: Connection = live ?? {
+      // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- opaque per-login handle generated inside the Promise-based desktop client
+      id: crypto.randomUUID(),
+      origin: originOf(auth.origin),
+      username: auth.username,
+      cookie: "op" in auth ? "" : auth.cookie,
+      scope: "",
+      responding: new Set(),
+      stop: new AbortController(),
+    };
+    if (!live) {
+      pending?.abort();
+      pending = client.stop;
+    }
     try {
       if (input.op === "login") {
-        pending?.abort();
-        pending = new AbortController();
-        const client: Connection = {
-          // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- opaque per-login handle generated inside the Promise-based desktop client
-          id: crypto.randomUUID(),
-          origin: originOf(input.origin),
-          cookie: "",
-          scope: "",
-          responding: new Set(),
-          stop: pending,
-        };
         const response = await request(client, "/auth/login", {
           username: input.username,
           password: input.password,
@@ -754,20 +772,47 @@ export function createWagentClient(
         if (!cookie || (/;\s*Secure(?:;|$)/iu.test(cookie) && !client.origin.startsWith("https:")))
           throw requestFailed("invalid");
         client.cookie = cookie.split(";")[0]!;
+      }
+      if (!live) {
         const context = await request(client, "/api/auth/context");
         client.scope = decodeContext(await context.json()).draftScope;
-        const projects = await catalog(client);
-        if (client.stop.signal.aborted) throw requestFailed("expired");
-        pending = undefined;
-        active?.stop.abort();
-        active = client;
-        return {
-          type: "connected",
-          origin: client.origin,
-          connection: client.id,
-          catalog: projects,
-        };
       }
+      const projects = await catalog(client);
+      if (client.stop.signal.aborted) throw requestFailed("expired");
+      if (!live) active?.stop.abort();
+      active = client;
+      const { origin, username, cookie } = client;
+      let rememberFailed = false;
+      if (input.op === "login") {
+        sessions?.clear();
+        rememberFailed = Boolean(input.remember && !sessions?.save({ origin, username, cookie }));
+      }
+      return {
+        type: "connected",
+        origin,
+        username,
+        ...(rememberFailed && { rememberFailed }),
+        connection: client.id,
+        catalog: projects,
+      };
+    } catch (error) {
+      if (
+        input.op === "restore" &&
+        !client.stop.signal.aborted &&
+        isRequestFailure(error) &&
+        error.code === "expired"
+      )
+        expire(client);
+      throw error;
+    } finally {
+      if (pending === client.stop) pending = undefined;
+    }
+  }
+
+  const dispatch = async (input: WagentRequest): Promise<WagentResponse> => {
+    if (!enabled) return { type: "error", code: "unavailable" };
+    try {
+      if (input.op === "login" || input.op === "restore") return await connect(input);
       const client = active;
       if (!client || client.id !== input.connection) throw requestFailed("expired");
       if (input.op === "listFiles" || input.op === "fileInfo" || input.op === "fileRange")
@@ -853,10 +898,10 @@ export function createWagentClient(
         isRequestFailure(error) &&
         error.code === "expired" &&
         input.op !== "login" &&
+        input.op !== "restore" &&
         active?.id === input.connection
       ) {
-        active.stop.abort();
-        active = undefined;
+        expire(active);
       }
       // Never forward raw HTTP, schema errors, credentials or transcript data to diagnostics.
       return {

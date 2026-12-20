@@ -17,6 +17,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+import { observeResize } from "../../lib/observeResize";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import * as Schema from "effect/Schema";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -83,6 +84,26 @@ function close() {
   useNotebook.setState({ page: "closed", capture: null });
 }
 
+// The native chat titlebar is fixed to the window. Follow the panel's actual
+// width, including CSS clamps and drag previews, without re-rendering chat.
+function reserveNotesWidth(panel: HTMLElement) {
+  const root = panel.ownerDocument.documentElement;
+  const measure = () =>
+    root.style.setProperty("--notes-width", panel.getBoundingClientRect().width + "px");
+  const unobserve = observeResize(panel, measure);
+  measure();
+  return () => {
+    unobserve();
+    root.style.removeProperty("--notes-width");
+  };
+}
+
+function coverWorkspace(panel: HTMLElement) {
+  const root = panel.ownerDocument.documentElement;
+  root.setAttribute("data-notes-overlay", "");
+  return () => root.removeAttribute("data-notes-overlay");
+}
+
 export function NotesHost() {
   const open = useNotebook((s) => s.page !== "closed");
   const now = localMinute(new Date(useNowMinute() + ":00Z"));
@@ -145,6 +166,7 @@ function NotesPanel({ now }: { now: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [width, saveWidth] = useLocalStorage("notes.width", 400, Schema.Number);
   const wide = useMediaQuery("md");
+  const desktop = useMediaQuery("lg");
   const split = expanded && wide;
   const current = notes.find((n) => n.id === selected);
   const editing = current && (page === "editor" || split);
@@ -204,6 +226,7 @@ function NotesPanel({ now }: { now: string }) {
       : [];
   return (
     <aside
+      ref={desktop && !expanded ? reserveNotesWidth : coverWorkspace}
       data-notes-panel=""
       aria-label={gt`Notes and tasks`}
       className={

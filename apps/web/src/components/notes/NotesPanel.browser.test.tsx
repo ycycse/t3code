@@ -2,6 +2,7 @@ import "../../index.css";
 import { it, expect, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, act } from "../../../test/render";
+import { WorkspaceTitlebarControls } from "../chat/PanelLayoutControls";
 import { SidebarProvider } from "../ui/sidebar";
 import { NotesHost } from "./NotesPanel";
 import { deleteNote, openNotes, useNotebook } from "./store";
@@ -80,4 +81,62 @@ it("opens an independent notebook, retains a split width and synchronizes live c
     deleteNote(id);
   });
   await vi.waitFor(() => expect(useNotebook.getState().notes.some((n) => n.id === id)).toBe(false));
+});
+
+it("keeps native titlebar buttons clear of Tasks during resize, overlay and close", async () => {
+  await page.viewport(1360, 800);
+  const before = useNotebook.getState();
+  const cleanup = new DisposableStack();
+  cleanup.defer(() => {
+    localStorage.removeItem("notes.width");
+    useNotebook.setState(before, true);
+  });
+  using _cleanup = cleanup;
+  await using screen = await render(
+    <SidebarProvider>
+      <div className="flex-1">
+        <WorkspaceTitlebarControls
+          showMaximizeControl={false}
+          rightPanelOpen={false}
+          animationsActive={false}
+          maximized={false}
+          onToggleMaximized={() => {}}
+          maximizeShortcutLabel={null}
+        >
+          <button>Native controls</button>
+        </WorkspaceTitlebarControls>
+      </div>
+      <NotesHost />
+    </SidebarProvider>,
+    { router: "/" },
+  );
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const bar = screen.container.querySelector<HTMLElement>("[data-workspace-titlebar-controls]")!;
+  const right = () => bar.getBoundingClientRect().right;
+  const original = right();
+  await act(async () => {
+    openNotes();
+  });
+  await userEvent.click(button("Tasks"));
+  const panel = screen.container.querySelector("[data-notes-panel]")!;
+  const initialWidth = panel.getBoundingClientRect().width;
+  const aligned = async () => {
+    await expect.poll(right).toBe(original - panel.getBoundingClientRect().width);
+    expect(right()).toBeLessThan(panel.getBoundingClientRect().left);
+  };
+  await aligned();
+  button("Resize notes").element().focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(panel.getBoundingClientRect().width).toBe(initialWidth + 32);
+  await aligned();
+  await userEvent.click(button("Expand"));
+  await expect.element(bar).not.toBeVisible();
+  await userEvent.click(button("Collapse"));
+  await aligned();
+  await page.viewport(920, 800);
+  await expect.element(bar).not.toBeVisible();
+  await userEvent.click(button("Close"));
+  await page.viewport(1360, 800);
+  await expect.poll(right).toBe(original);
+  await expect.element(button("Native controls")).toBeVisible();
 });

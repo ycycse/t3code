@@ -103,9 +103,12 @@ it("keeps an uncertain send on the original session when switching conversations
       },
     ],
   };
+  let remember: boolean | undefined;
   const wagent = async (input: WagentRequest): Promise<WagentResponse> => {
-    if (input.op === "login")
+    if (input.op === "login") {
+      remember = input.remember;
       return { type: "connected", connection: "conn", origin: input.origin, catalog };
+    }
     if (input.op === "send") {
       sends.push(input);
       return receipt.promise;
@@ -154,6 +157,7 @@ it("keeps an uncertain send on the original session when switching conversations
   await userEvent.click(screen.getByRole("button", { name: "Connect", exact: true }));
   const open = (name: string) => userEvent.click(screen.getByRole("button", { name, exact: true }));
   await expect.element(screen.getByText("Reply for Alpha")).toBeInTheDocument();
+  expect(remember).toBe(true);
   const editor = screen.getByRole("textbox", { name: "Message" });
   expect(screen.container.querySelector('[data-slot="composer-host"] .tiptap')).toBeTruthy();
   expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(2);
@@ -306,12 +310,48 @@ it.each(["rejected", "uncertain"] as const)(
   },
 );
 
+it("restores once for both sidebar and page, retries an outage, and stays signed out after disconnect", async () => {
+  const requests: string[] = [];
+  using _bridge = desktop(async (input) => {
+    requests.push(input.op);
+    if (input.op === "restore") {
+      if (requests.length === 1) return { type: "error", code: "unavailable" };
+      return {
+        type: "connected",
+        origin: "https://example.test",
+        username: "reader",
+        connection: "restored",
+        catalog: { projects: [] },
+      };
+    }
+    return { type: "closed" };
+  });
+  await using screen = await renderPage();
+  await expect
+    .element(screen.getByRole("checkbox", { name: "Stay signed in on this device" }))
+    .toBeChecked();
+  expect(requests).toEqual(["restore"]);
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await expect.element(screen.getByText("No active shared sessions.")).toBeVisible();
+  expect(useWagent.getState().connection).toBe("restored");
+  await userEvent.click(screen.getByRole("button", { name: "WAgent", exact: true }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Disconnect" }));
+  await expect.element(screen.getByLabelText("Password")).toHaveValue("");
+  expect(requests).toEqual(["restore", "restore", "logout"]);
+});
+
 it("offers drafts for copying after expiry and clears them on a new login", async () => {
-  using _bridge = desktop(async (request) =>
-    request.op === "login"
-      ? { type: "connected", origin: request.origin, connection: "new", catalog: { projects: [] } }
-      : { type: "error", code: "expired" },
-  );
+  let remember: boolean | undefined;
+  using _bridge = desktop(async (request) => {
+    if (request.op !== "login") return { type: "error", code: "expired" };
+    remember = request.remember;
+    return {
+      type: "connected",
+      origin: request.origin,
+      connection: "new",
+      catalog: { projects: [] },
+    };
+  });
   useWagent.setState({
     connection: "old",
     drafts: new Map([["Alpha", { text: "private draft" }]]),
@@ -321,12 +361,14 @@ it("offers drafts for copying after expiry and clears them on a new login", asyn
   await using screen = await renderPage();
   await userEvent.click(screen.getByText("Copy your drafts before signing in again."));
   await expect.element(screen.getByLabelText("Alpha")).toHaveValue("private draft");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Stay signed in on this device" }));
   await screen.getByLabelText("Server URL").fill("https://example.test");
   await screen.getByLabelText("Password").fill("fixture");
   await userEvent.click(screen.getByRole("button", { name: "Connect", exact: true }));
   await expect.element(screen.getByText("No active shared sessions.")).toBeInTheDocument();
   expect(useWagent.getState().drafts.size).toBe(0);
   expect(useWagent.getState().selected).toBeNull();
+  expect(remember).toBe(false);
   expect(localStorage.getItem("wagent.origin")).toEqual(JSON.stringify("https://example.test"));
   await userEvent.click(screen.getByRole("button", { name: "WAgent", exact: true }));
   await userEvent.click(page.getByRole("menuitem", { name: "Disconnect" }));

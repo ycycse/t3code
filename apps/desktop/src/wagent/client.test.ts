@@ -4,19 +4,22 @@ import * as NodeHttp from "node:http";
 import { expect, it } from "vite-plus/test";
 import { WagentRequest, WagentResponse, type WagentChange } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import type { WagentSession, WagentSessionStore } from "./session.ts";
 import { createWagentClient } from "./client.ts";
 
 const activeTurn = "11111111-0000-4000-8000-000000000000";
 const decodeRequest = Schema.decodeSync(WagentRequest);
 const encodeResponse = Schema.encodeSync(WagentResponse);
 
-async function companion() {
+async function companion(sessions?: WagentSessionStore) {
   const replyStarted = Promise.withResolvers<void>();
   const finishReply = Promise.withResolvers<void>();
   const streamStarted = Promise.withResolvers<void>();
   const loginStarted = Promise.withResolvers<void>();
   const writes: unknown[] = [];
   const state = {
+    logins: 0,
+    offline: false,
     archived: false,
     explorer: true,
     unavailable: false,
@@ -44,7 +47,9 @@ async function companion() {
     const path = req.url;
     const json = (value: unknown) => res.end(JSON.stringify(value));
     if (req.method === "POST" && req.headers.origin !== origin) return res.writeHead(403).end();
+    if (state.offline) return res.writeHead(503).end();
     if (path === "/auth/login") {
+      state.logins++;
       let body = "";
       for await (const chunk of req) body += chunk;
       if (
@@ -398,9 +403,15 @@ async function companion() {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("missing test address");
   const origin = `http://127.0.0.1:${address.port}`;
-  const client = createWagentClient();
+  const client = createWagentClient(undefined, sessions);
   const invoke = async (input: WagentRequest) => encodeResponse(await client(decodeRequest(input)));
-  const login = await invoke({ op: "login", origin, username: "test", password: "fake" });
+  const login = await invoke({
+    op: "login",
+    origin,
+    username: "test",
+    password: "fake",
+    remember: Boolean(sessions),
+  });
   if (login.type !== "connected") {
     await server[Symbol.asyncDispose]();
     throw new Error("Failed fixture login");
@@ -439,6 +450,98 @@ async function companion() {
     [Symbol.asyncDispose]: () => server[Symbol.asyncDispose](),
   };
 }
+
+function memoryStore(): WagentSessionStore {
+  let saved: WagentSession | undefined;
+  return {
+    read: () => saved,
+    save: (login) => {
+      saved = login;
+      return true;
+    },
+    clear: () => {
+      saved = undefined;
+    },
+  };
+}
+
+it("restores a live or cold login without sending credentials again or exposing the session", async () => {
+  const store = memoryStore();
+  await using c = await companion(store);
+  expect(store.read()).toEqual({
+    origin: c.login.origin,
+    username: "test",
+    cookie: "codex_hub_session=private",
+  });
+  expect(await c.invoke({ op: "restore" })).toEqual(c.login);
+  const client = createWagentClient(undefined, store);
+  client.setEnabled(undefined);
+  expect(await client({ op: "restore" })).toEqual({ type: "error", code: "unavailable" });
+  client.setEnabled(true);
+  c.state.offline = true;
+  expect(await client({ op: "restore" })).toEqual({ type: "error", code: "unavailable" });
+  c.state.offline = false;
+  const restored = await client({ op: "restore" });
+  if (restored.type !== "connected") throw new Error("restore failed");
+  expect(restored.connection).not.toBe(c.login.connection);
+  expect(restored).toEqual({ ...c.login, connection: restored.connection, username: "test" });
+  expect(JSON.stringify(restored)).not.toMatch(/codex_hub_session|private|draftScope|fake/);
+  expect(c.state.logins).toBe(1);
+  c.state.offline = true;
+  await client({ op: "logout", connection: restored.connection });
+  expect(await client({ op: "restore" })).toEqual({ type: "closed" });
+});
+
+it("forgets revoked sessions and disabled or opted-out logins across restarts", async () => {
+  const store = memoryStore();
+  await using c = await companion(store);
+  const cold = () => createWagentClient(undefined, store);
+  c.state.expired = true;
+  expect(await cold()({ op: "restore" })).toEqual({ type: "error", code: "expired" });
+  expect(store.read()).toBeUndefined();
+  c.state.expired = false;
+  const login = {
+    op: "login",
+    origin: c.login.origin,
+    username: "test",
+    password: "fake",
+    remember: true,
+  } as const;
+  await c.invoke(login);
+  expect(store.read()).toBeDefined();
+  cold().setEnabled(false);
+  expect(await cold()({ op: "restore" })).toEqual({ type: "closed" });
+  await c.invoke(login);
+  await c.invoke({ ...login, remember: false });
+  expect(await cold()({ op: "restore" })).toEqual({ type: "closed" });
+  expect(await c.invoke({ op: "restore" })).toMatchObject({ type: "connected" });
+  await c.invoke(login);
+  c.state.expired = true;
+  expect(await c.invoke({ op: "restore" })).toEqual({ type: "error", code: "expired" });
+  expect(store.read()).toBeUndefined();
+});
+
+it("invalidates a remembered session when an ordinary request expires", async () => {
+  const store = memoryStore();
+  await using c = await companion(store);
+  c.state.expired = true;
+  expect(await c.invoke({ op: "catalog", connection: c.login.connection })).toEqual({
+    type: "error",
+    code: "expired",
+  });
+  expect(store.read()).toBeUndefined();
+  expect(await c.invoke({ op: "restore" })).toEqual({ type: "closed" });
+});
+
+it("reports when secure storage fails without losing the live login", async () => {
+  const store = { ...memoryStore(), save: () => false };
+  await using c = await companion(store);
+  expect(c.login).toMatchObject({ type: "connected", rememberFailed: true });
+  expect(store.read()).toBeUndefined();
+  expect(await c.invoke({ op: "catalog", connection: c.login.connection })).toMatchObject({
+    type: "catalog",
+  });
+});
 
 it("archives and restores only the matching native session with a revision-checked patch", async () => {
   await using c = await companion();

@@ -282,11 +282,13 @@ export const WagentRequest = Schema.Union([
     ),
   }),
   WagentBtwRequest,
+  Schema.Struct({ op: Schema.Literal("restore") }),
   Schema.Struct({
     op: Schema.Literal("login"),
     origin: Schema.String,
     username: Schema.String,
     password: Schema.String,
+    remember: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ op: Schema.Literals(["catalog", "logout", "unwatch"]), ...connection }),
   Schema.Struct({
@@ -742,6 +744,8 @@ export const WagentResponse = Schema.Union([
     type: Schema.Literal("connected"),
     ...connection,
     origin: Schema.String,
+    username: Schema.optional(Schema.String),
+    rememberFailed: Schema.optional(Schema.Boolean),
     catalog: WagentCatalog,
   }),
   Schema.Struct({ type: Schema.Literal("catalog"), catalog: WagentCatalog }),

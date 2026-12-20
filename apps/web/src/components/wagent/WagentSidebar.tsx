@@ -11,7 +11,7 @@ import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import { useSidebarMobile } from "../ui/sidebar";
 import { WagentIcon } from "./WagentIcon";
 import { WagentSessionDialog } from "./WagentSessionDialog";
-import { refreshCatalog, organizeWagent, useWagent } from "./store";
+import { restoreWagent, refreshCatalog, organizeWagent, useWagent } from "./store";
 
 export function useOpenWagent() {
   const navigate = useNavigate();
@@ -35,6 +35,10 @@ export function WagentConnectionButton({ onOpen }: { onOpen: () => void }) {
   const connection = useWagent((s) => s.connection);
   const [creating, setCreating] = useState<string | null>(null);
   const error = useWagent((s) => s.error);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- After desktop settings hydration, ask main to restore the sidebar's remote catalog once.
+  useEffect(() => {
+    void restoreWagent();
+  }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep catalog status fresh even during sidebar search
   useEffect(() => {
     if (!connection) return;

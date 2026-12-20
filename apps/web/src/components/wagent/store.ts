@@ -42,6 +42,7 @@ type Draft = {
   error?: Problem;
 };
 type State = {
+  restore: "initial" | "pending" | "retry" | "done";
   detailsOpen: boolean;
   filesFor: string | null;
   connection: string | null;
@@ -58,6 +59,7 @@ type State = {
 };
 
 const empty: State = {
+  restore: "done",
   detailsOpen: false,
   filesFor: null,
   connection: null,
@@ -73,7 +75,7 @@ const empty: State = {
   error: null,
 };
 
-export const useWagent = create<State>(() => empty);
+export const useWagent = create<State>(() => ({ ...empty, restore: "initial" }));
 
 let loginVersion = 0;
 
@@ -94,13 +96,37 @@ export function deactivateWagent(expired = false) {
   });
 }
 
+// The sidebar and route can mount together, including during a renderer reload.
+// Only Electron knows whether a session exists and which server to contact.
+export async function restoreWagent(retry = false) {
+  const { connection, restore } = useWagent.getState();
+  if (connection || restore !== (retry ? "retry" : "initial") || !window.desktopBridge?.wagent)
+    return;
+  const attempt = ++loginVersion;
+  useWagent.setState({ restore: "pending", error: null });
+  const result = await call({ op: "restore" });
+  if (attempt !== loginVersion) return;
+  if (result.type === "connected" && result.username !== undefined) {
+    await connectWagent(result, result.username);
+    return;
+  }
+  const error = result.type === "error" ? result.code : null;
+  useWagent.setState({ restore: error === "unavailable" ? "retry" : "done", error });
+}
+
+export function disconnectWagent(connection: string) {
+  ++loginVersion;
+  useWagent.setState(empty);
+  void call({ op: "logout", connection });
+}
+
 export async function loginWagent(input: Extract<WagentRequest, { op: "login" }>) {
   const attempt = ++loginVersion;
   const result = await call(input);
   if (attempt !== loginVersion) return;
   if (result.type === "connected") {
     await connectWagent(result, input.username);
-    if (attempt === loginVersion) return result.origin;
+    if (attempt === loginVersion) return result;
   } else if (result.type === "error") useWagent.setState({ error: result.code });
 }
 
@@ -172,6 +198,7 @@ export async function call(input: WagentRequest): Promise<WagentResponse> {
         result.type === "error" &&
         result.code === "expired" &&
         input.op !== "login" &&
+        input.op !== "restore" &&
         useWagent.getState().connection === input.connection
       ) {
         deactivateWagent(true);

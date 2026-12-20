@@ -103,7 +103,11 @@ Right-click a shared thread and select **Archive** to update its status on Compa
 
 Hover over a shared session and select the check mark, or right-click and choose **Settle thread**. To bring it back, expand **Settled** and choose **Un-settle thread**. Sending a message or detecting new activity also brings a session back. These marks are local to this desktop profile, server and account. They do not stop, archive or delete shared sessions.
 
-Local threads stay in T3 Code. WAgent holds its own history and runs the remote agent. The desktop uses Companion HTTP and server-sent events for shared sessions. It does not register an ACP provider in the local model picker. This connection requires neither SSH nor a T3 installation on the remote machine. The desktop remembers the server address and local organization marks. Credentials and drafts are kept in memory only. **Disconnect** clears the current WAgent session and drafts.
+Local threads stay in T3 Code. WAgent holds its own history and runs the remote agent. The desktop uses Companion HTTP and server-sent events for shared sessions. It does not register an ACP provider in the local model picker. This connection requires neither SSH nor a T3 installation on the remote machine. The desktop remembers the server address and local organization marks. Drafts stay in memory.
+
+**Stay signed in on this device** is on by default. The desktop encrypts the Companion session on this device and checks it when you reopen the app. It never saves your password. Clear the checkbox on a shared computer. If the network is unavailable, reconnect and select **Retry**. If the Companion server restarts or revokes the session, sign in again.
+
+**Disconnect** clears the saved session and drafts. Turning off **Shared sessions** also removes the saved login.
 
 ### Personal Apple Silicon build
 

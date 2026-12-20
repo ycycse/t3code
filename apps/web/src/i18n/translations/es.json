@@ -6678,7 +6678,6 @@
   "9f8126ae246984b2": "La sesión del agente se reiniciará",
   "d9bbb9ad8b910a4f": "Tu próximo mensaje reinicia el agente. Esta conversación se conserva.",
   "8253bf01dd74b3f5": "Ir al archivo",
-  "a98430e73239726f": "Añadir proyecto",
   "5e80a98bcdfca4b7": "Abrir carpeta de WSL",
   "62b66356b58cb841": "Abrir pull requests",
   "6e63446be265174c": "Abrir issues",
@@ -15942,7 +15941,16 @@
   "e05df18a60c4310e": "Política compartida",
   "1a242d5421628927": "Controla si el trabajo en segundo plano puede ejecutarse cuando vence un intervalo suscrito.",
   "77fdf9a4e5c0285d": "Actualiza en segundo plano el estado de las ramas remotas.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de estado de los proveedores",
   "bae66b38e31db722": "Actualiza la disponibilidad, las versiones y el estado de autenticación de los proveedores. Las actualizaciones del catálogo de modelos siguen a las comprobaciones de actualización de proveedores.",
   "4105164e21ea3baf": "Monitor de energía del host",
@@ -23619,10 +23627,7 @@
   "152dce2828042b41": "No se puede abrir este directorio.",
   "aba9d2a430a66a06": "Nivel superior",
   "d5c8fa1b5d3127db": "Nombre de carpeta",
-  "457131b2ba7b6b6e": "Quitar carpeta",
   "1623189470d44282": "Organizar proyectos",
-  "2dda0f0b94237331": "Las carpetas agrupan proyectos solo en esta barra lateral. Los archivos no se mueven.",
-  "baaf07d893736ec8": "Crear",
   "d921f0dd54834f4b": "Hilos archivados",
   "d7fd5405856262ab": "Bandeja de entrada",
   "64c8feac50855905": "Más opciones",
@@ -23646,8 +23651,14 @@
   "907286090a321f93": ["Hasta 8 imágenes y ", ["_gt_1"], " MB en total."],
   "7c8fb627e7e9fde0": "Elige una imagen PNG, JPEG, GIF o WebP.",
   "f1044302960decc6": "Quitar imagen",
-  "d8edaa7d620358e9": "Ver hilos juntos",
-  "8b6361d701741ec4": "Ver hilos juntos",
   "620ccdb0c66df9b4": "Has iniciado sesión, pero este dispositivo no ha podido guardar la sesión.",
-  "ce4c6ce35c4d87ec": "Mantener la sesión iniciada en este dispositivo"
+  "ce4c6ce35c4d87ec": "Mantener la sesión iniciada en este dispositivo",
+  "0c3f2d477aa80074": "Barra lateral actualizada",
+  "54c9ab894092e7d4": "Directorio temporal",
+  "7abff3c61217f71e": "Cambiar directorio de trabajo…",
+  "9d05421baf6e6d4b": "Local",
+  "b37e9c753fbe7ac3": "Arrastra conversaciones, terminales y proyectos en la barra lateral. Los directorios de trabajo no cambian.",
+  "b647f53a6b1b9128": "Icono",
+  "dc8ef188e18b87f7": "Añadir directorio de trabajo",
+  "f11cf0f6b07c914a": "Proyecto superior"
 }

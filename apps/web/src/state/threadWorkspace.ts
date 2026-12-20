@@ -87,7 +87,7 @@ export function readCanMoveThreadWorkspace(environmentId: EnvironmentId) {
   return appAtomRegistry.get(canMoveThreadWorkspaceAtom(environmentId));
 }
 
-/** The limits "Move to project" in the thread menu and a drop on a project folder share. */
+/** Whether this thread can change its execution directory on its current machine. */
 export function canMoveThreadWorkspace(
   thread: Pick<EnvironmentThreadShell, "environmentId" | "lineage" | "handoff">,
 ) {

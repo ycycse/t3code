@@ -1,3 +1,6 @@
+import { useEnvironmentLookups, useSortedProjectGroups } from "../CommandPaletteLookups";
+import { useProjectChoices, ProjectOptions } from "../sidebar/ProjectPicker";
+import { assignSession } from "../sidebar/projectDirectories";
 import { WagentHarness, type WagentCreation, type WagentSessionOptions } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -29,12 +32,14 @@ export function WagentSessionDialog({
   connection,
   source,
   project,
+  sidebarProject,
   onClose,
   onBrowse,
   onCreated,
 }: {
   connection: string;
   source?: WagentRow | undefined;
+  sidebarProject?: string;
   project?: { directory: string; workspaceId: string | undefined; workspaceName: string };
   onClose: () => void;
   onBrowse?: () => void;
@@ -44,6 +49,11 @@ export function WagentSessionDialog({
   const origin = useWagent((s) => s.origin);
   const catalog = useWagent((s) => s.catalog);
   const pending = useWagent((s) => s.pendingCreation);
+  const { environmentLabelById } = useEnvironmentLookups();
+  const groups = useSortedProjectGroups(environmentLabelById);
+  const { index, save, sources } = useProjectChoices(groups);
+  const owner = useWagent((s) => s.organizationKey);
+  const [destination, setDestination] = useState(sidebarProject ?? "auto");
   const sourceId = source?.thread.id;
   const kind = source?.thread.wagentKind;
 
@@ -134,8 +144,19 @@ export function WagentSessionDialog({
           },
     );
     setBusy(false);
-    if (result?.sessionId) onCreated(result.sessionId);
-    else if (result?.error) setError(result.error);
+    if (result?.sessionId) {
+      if (destination !== "auto" && catalog) {
+        const picked = catalog.projects.find(
+          (p) => p.project.workspaceRoot === directory && p.workspaceId === workspace,
+        );
+        const preferred = sources
+          .flatMap((g) => g.memberProjects)
+          .find((p) => p.environmentId === catalog.environmentId && p.id === picked?.project.id);
+        const key = "remote:" + (owner ?? catalog.environmentId) + ":" + result.sessionId;
+        save((layout) => assignSession(layout, key, destination, preferred?.physicalProjectKey));
+      }
+      onCreated(result.sessionId);
+    } else if (result?.error) setError(result.error);
   };
   return (
     <Dialog
@@ -164,6 +185,21 @@ export function WagentSessionDialog({
           <DialogPanel>
             {!pending && (
               <>
+                {index.choices.length > 0 && (
+                  <label className="grid gap-1.5 text-sm">
+                    <T>Project</T>
+                    <select
+                      className="h-9 w-full min-w-0 cursor-pointer truncate rounded-md border bg-background px-2"
+                      disabled={busy}
+                      value={destination}
+                      onChange={(e) => setDestination(e.target.value)}
+                    >
+                      <option value="auto">{gt`Automatic`}</option>
+                      <option value="">{gt`No project`}</option>
+                      <ProjectOptions projects={index.choices} />
+                    </select>
+                  </label>
+                )}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <WagentPicker
                     label={gt`Agent`}

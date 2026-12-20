@@ -1,3 +1,6 @@
+import { hasProjectLayout, carryDraftProject } from "./sidebar/projectDirectories";
+import { useProjectChoices, projectTitle } from "./sidebar/ProjectPicker";
+import { newProjectThread } from "./sidebar/ProjectThreadDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -715,12 +718,20 @@ function OpenCommandPaletteDialog(props: {
     }
     return true;
   };
-  const openProjectNewThread = (projectRef: ScopedProjectRef) => {
-    const group =
+  const openProjectNewThread = async (projectRef: ScopedProjectRef) => {
+    const draft =
       addProjectDraftId === null
-        ? undefined
-        : useComposerDraftStore.getState().getDraftSession(addProjectDraftId)?.group;
-    return group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef);
+        ? null
+        : useComposerDraftStore.getState().getDraftSession(addProjectDraftId);
+    const opened = draft?.group
+      ? await handleNewThread(projectRef, { group: draft.group })
+      : await handleNewThread(projectRef);
+    if (opened && draft)
+      carryDraftProject(
+        draft.environmentId + ":" + draft.threadId,
+        projectRef.environmentId + ":" + opened.threadId,
+      );
+    return opened;
   };
   const openSyncedProject = async (
     projectRef: ScopedProjectRef,
@@ -754,6 +765,11 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
   const projectGroups = useSortedProjectGroups(environmentLabelById);
+  const {
+    index: sidebarProjects,
+    layout: sidebarLayout,
+    hasRemote,
+  } = useProjectChoices(projectGroups);
   const contextualProjectRef = resolveThreadActionProjectRef({
     activeDraftThread,
     activeThread: activeThread ?? undefined,
@@ -1120,6 +1136,28 @@ function OpenCommandPaletteDialog(props: {
           );
         },
       });
+      if (hasProjectLayout(sidebarLayout) || hasRemote) {
+        const entries: CommandPaletteActionItem[] = sidebarProjects.choices.map((p) => {
+          const title = projectTitle(sidebarProjects.projects, p.id);
+          return {
+            kind: "action",
+            value: "new-thread-in:" + p.id,
+            title,
+            searchTerms: [title],
+            icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+            run: async () => newProjectThread(p.id),
+          };
+        });
+        entries.push({
+          kind: "action",
+          value: NEW_THREAD_NO_PROJECT_VALUE,
+          title: gt`No project`,
+          searchTerms: ["no project", "without project"],
+          icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
+          run: async () => newProjectThread(""),
+        });
+        return entries;
+      }
       if (scratchTargetEnvironmentId === null) return projectItems;
 
       const noProjectIndex = newThreadNoProjectIndex(
@@ -1560,7 +1598,7 @@ function OpenCommandPaletteDialog(props: {
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
-  if (projects.length > 0) {
+  if (projects.length > 0 || sidebarProjects.choices.length) {
     const activeProjectTitle =
       projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
       currentProject?.title ??
@@ -1943,7 +1981,7 @@ function OpenCommandPaletteDialog(props: {
       "url",
       "environment",
     ],
-    title: gt`Add project`,
+    title: gt`Add working directory`,
     icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
     keepOpen: true,
     run: async () => {

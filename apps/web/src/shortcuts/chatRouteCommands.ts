@@ -1,3 +1,5 @@
+import { useWagent } from "../components/wagent/store";
+import { hasProjectLayout, readProjectLayout } from "../components/sidebar/projectDirectories";
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
@@ -152,6 +154,14 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
+        if (
+          hasProjectLayout(readProjectLayout()) ||
+          (getClientSettings().wagentEnabled && useWagent.getState().catalog)
+        ) {
+          claim(event);
+          openCommandPalette({ open: "new-thread-in" });
+          return;
+        }
         const groups = readProjectGroups();
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({

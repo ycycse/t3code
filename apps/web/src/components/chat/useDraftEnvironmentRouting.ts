@@ -1,3 +1,4 @@
+import { carryDraftProject } from "../sidebar/projectDirectories";
 import { msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -74,6 +75,10 @@ export function carryFanoutSelections(
   environmentId: EnvironmentId,
 ) {
   if (draft.environmentId === environmentId) return;
+  carryDraftProject(
+    draft.environmentId + ":" + draft.threadId,
+    environmentId + ":" + draft.threadId,
+  );
   const selectionsOn = (id: EnvironmentId) =>
     draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(id, draft.threadId)));
   appAtomRegistry.set(

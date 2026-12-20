@@ -6752,7 +6752,6 @@
   "9f8126ae246984b2": "Die Agentensitzung wird neu gestartet",
   "d9bbb9ad8b910a4f": "Deine nächste Nachricht startet den Agenten neu. Diese Unterhaltung bleibt erhalten.",
   "8253bf01dd74b3f5": "Gehe zu Datei",
-  "a98430e73239726f": "Projekt hinzufügen",
   "5e80a98bcdfca4b7": "WSL-Ordner öffnen",
   "62b66356b58cb841": "Pull Requests öffnen",
   "6e63446be265174c": "Issues öffnen",
@@ -16011,7 +16010,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -23689,10 +23697,7 @@
   "152dce2828042b41": "Verzeichnis kann nicht geöffnet werden.",
   "aba9d2a430a66a06": "Oberste Ebene",
   "d5c8fa1b5d3127db": "Ordnername",
-  "457131b2ba7b6b6e": "Ordner entfernen",
   "1623189470d44282": "Projekte organisieren",
-  "2dda0f0b94237331": "Ordner gruppieren Projekte nur in dieser Seitenleiste. Dateien bleiben an ihrem Platz.",
-  "baaf07d893736ec8": "Erstellen",
   "d921f0dd54834f4b": "Archivierte Threads",
   "d7fd5405856262ab": "Posteingang",
   "64c8feac50855905": "Weitere Optionen",
@@ -23716,8 +23721,14 @@
   "907286090a321f93": ["Bis zu 8 Bilder, insgesamt ", ["_gt_1"], " MB."],
   "7c8fb627e7e9fde0": "Wähle ein PNG-, JPEG-, GIF- oder WebP-Bild.",
   "f1044302960decc6": "Bild entfernen",
-  "d8edaa7d620358e9": "Chats zusammen anzeigen",
-  "8b6361d701741ec4": "Chats zusammen anzeigen",
   "620ccdb0c66df9b4": "Angemeldet, aber die Sitzung konnte auf diesem Gerät nicht gespeichert werden.",
-  "ce4c6ce35c4d87ec": "Auf diesem Gerät angemeldet bleiben"
+  "ce4c6ce35c4d87ec": "Auf diesem Gerät angemeldet bleiben",
+  "0c3f2d477aa80074": "Seitenleiste aktualisiert",
+  "54c9ab894092e7d4": "Temporäres Verzeichnis",
+  "7abff3c61217f71e": "Arbeitsverzeichnis ändern…",
+  "9d05421baf6e6d4b": "Lokal",
+  "b37e9c753fbe7ac3": "Ziehe Threads, Terminals und Projekte in der Seitenleiste. Die Arbeitsverzeichnisse bleiben unverändert.",
+  "b647f53a6b1b9128": "Symbol",
+  "dc8ef188e18b87f7": "Arbeitsverzeichnis hinzufügen",
+  "f11cf0f6b07c914a": "Übergeordnetes Projekt"
 }

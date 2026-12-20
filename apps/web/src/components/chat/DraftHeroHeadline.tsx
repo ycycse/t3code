@@ -1,3 +1,5 @@
+import { useProjectChoices, ProjectOptions } from "../sidebar/ProjectPicker";
+import { assignSession, carryDraftProject } from "../sidebar/projectDirectories";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import type { DraftId } from "~/composerDraftStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -105,6 +107,11 @@ export function DraftHeroHeadline({
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
   const projectGroups = useSortedProjectGroups(environmentLabelById);
+  const { index, layout, save } = useProjectChoices(projectGroups);
+  const session = useComposerDraftStore((s) => (draftId ? s.getDraftSession(draftId) : null));
+  const sessionKey = session ? session.environmentId + ":" + session.threadId : "";
+  const destination = session ? index.owner(session, sessionKey) : "";
+  const separateProject = !!session && (layout.projects.length > 0 || sessionKey in layout.owners);
   const pickableGroups = pickableProjectGroups(projectGroups);
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const environmentMachineById = new Map(
@@ -158,7 +165,7 @@ export function DraftHeroHeadline({
       ? `${session.environmentId}:${session.projectId}:${session.logicalProjectKey}`
       : null;
   };
-  const selectProject = (project: (typeof projects)[number]) => {
+  const selectProject = async (project: (typeof projects)[number]) => {
     if (!draftId) {
       return;
     }
@@ -166,7 +173,9 @@ export function DraftHeroHeadline({
     if (!moveDraftToProject(draftId, project)) {
       const projectRef = scopeProjectRef(project.environmentId, project.id);
       const group = useComposerDraftStore.getState().getDraftSession(draftId)?.group;
-      return group ? openProjectDraft(projectRef, { group }) : openProjectDraft(projectRef);
+      const opened = await openProjectDraft(projectRef, group ? { group } : undefined);
+      if (opened && sessionKey)
+        carryDraftProject(sessionKey, project.environmentId + ":" + opened.threadId);
     }
   };
   const startScratch = async (): Promise<boolean> => {
@@ -192,6 +201,7 @@ export function DraftHeroHeadline({
       activeProjectKey={activeProjectKey}
       resolvedProjectTitle={resolvedProjectTitle}
       isScratchDraft={isScratchDraft}
+      separateProject={separateProject}
       showProjectEnvironments={showProjectEnvironments}
       primaryEnvironmentId={primaryEnvironmentId}
       environmentMachineById={environmentMachineById}
@@ -229,7 +239,7 @@ export function DraftHeroHeadline({
             />
           }
         >
-          <T>or start without a project</T>
+          {separateProject ? gt`Temporary directory` : <T>or start without a project</T>}
         </TooltipTrigger>
         {noProjectShortcut ? <TooltipPopup side="bottom">{noProjectShortcut}</TooltipPopup> : null}
       </Tooltip>
@@ -271,6 +281,23 @@ export function DraftHeroHeadline({
           {isScratchDraft ? projectSelector : orStartWithoutProject}
         </p>
       )}
+      {separateProject && (
+        <label className="pointer-events-auto mt-3 flex max-w-full items-center gap-2 text-xs text-muted-foreground">
+          <T>Project</T>
+          <select
+            aria-label={gt`Project`}
+            className="max-w-64 cursor-pointer truncate rounded-md border bg-background px-2 py-1 text-foreground"
+            value={destination}
+            onChange={(e) => {
+              const id = e.target.value;
+              save((previous) => assignSession(previous, sessionKey, id));
+            }}
+          >
+            <option value="">{gt`No project`}</option>
+            <ProjectOptions projects={index.choices} />
+          </select>
+        </label>
+      )}
       {groupName === null || !sendsToGroup ? null : (
         <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
           <ListTreeIcon aria-hidden className="size-4 shrink-0" />
@@ -287,6 +314,7 @@ function DraftHeroProjectPicker({
   activeProjectKey,
   resolvedProjectTitle,
   isScratchDraft,
+  separateProject,
   showProjectEnvironments,
   primaryEnvironmentId,
   environmentMachineById,
@@ -300,6 +328,7 @@ function DraftHeroProjectPicker({
   readonly activeProjectKey: string;
   readonly resolvedProjectTitle: string | null;
   readonly isScratchDraft: boolean;
+  readonly separateProject: boolean;
   readonly showProjectEnvironments: boolean;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly environmentMachineById: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
@@ -310,7 +339,9 @@ function DraftHeroProjectPicker({
 }) {
   const gt = useGT();
   const triggerLabel = isScratchDraft
-    ? gt`No project`
+    ? separateProject
+      ? gt`Temporary directory`
+      : gt`No project`
     : (resolvedProjectTitle ?? gt`Choose a project`);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [popupMounted, setPopupMounted] = useState(false);
@@ -360,7 +391,7 @@ function DraftHeroProjectPicker({
         });
   const labelForKey = (key: string) =>
     key === ADD_PROJECT_VALUE
-      ? gt`Add project`
+      ? gt`Add working directory`
       : (projectEntryByKey.get(key)?.group.displayName ?? key);
   const selectedKey =
     activeProjectKey.length > 0 && orderedKeys.includes(activeProjectKey) ? activeProjectKey : null;

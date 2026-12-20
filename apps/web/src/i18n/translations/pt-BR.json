@@ -6685,7 +6685,6 @@
   "9f8126ae246984b2": "A sessão do agente será reiniciada",
   "d9bbb9ad8b910a4f": "Sua próxima mensagem reinicia o agente. Esta conversa é mantida.",
   "8253bf01dd74b3f5": "Ir para arquivo",
-  "a98430e73239726f": "Adicionar projeto",
   "5e80a98bcdfca4b7": "Abrir pasta do WSL",
   "62b66356b58cb841": "Abrir pull requests",
   "6e63446be265174c": "Abrir issues",
@@ -15981,7 +15980,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -23627,10 +23635,7 @@
   "152dce2828042b41": "Não foi possível abrir o diretório.",
   "aba9d2a430a66a06": "Nível superior",
   "d5c8fa1b5d3127db": "Nome da pasta",
-  "457131b2ba7b6b6e": "Remover pasta",
   "1623189470d44282": "Organizar projetos",
-  "2dda0f0b94237331": "As pastas agrupam projetos apenas nesta barra lateral. Os arquivos permanecem no lugar.",
-  "baaf07d893736ec8": "Criar",
   "d921f0dd54834f4b": "Conversas arquivadas",
   "d7fd5405856262ab": "Caixa de entrada",
   "64c8feac50855905": "Mais opções",
@@ -23654,8 +23659,14 @@
   "907286090a321f93": ["Até 8 imagens, ", ["_gt_1"], " MB no total."],
   "7c8fb627e7e9fde0": "Escolha uma imagem PNG, JPEG, GIF ou WebP.",
   "f1044302960decc6": "Remover imagem",
-  "d8edaa7d620358e9": "Agrupar conversas",
-  "8b6361d701741ec4": "Agrupar conversas",
   "620ccdb0c66df9b4": "Você entrou, mas não foi possível salvar a sessão neste dispositivo.",
-  "ce4c6ce35c4d87ec": "Manter a sessão iniciada neste dispositivo"
+  "ce4c6ce35c4d87ec": "Manter a sessão iniciada neste dispositivo",
+  "0c3f2d477aa80074": "Barra lateral atualizada",
+  "54c9ab894092e7d4": "Diretório temporário",
+  "7abff3c61217f71e": "Alterar diretório de trabalho…",
+  "9d05421baf6e6d4b": "Local",
+  "b37e9c753fbe7ac3": "Arraste conversas, terminais e projetos na barra lateral. Os diretórios de trabalho permanecem inalterados.",
+  "b647f53a6b1b9128": "Ícone",
+  "dc8ef188e18b87f7": "Adicionar diretório de trabalho",
+  "f11cf0f6b07c914a": "Projeto pai"
 }

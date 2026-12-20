@@ -24,12 +24,12 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 ## Move a thread on the same machine
 
-Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation and link. The next message runs in the destination project folder. Files stay in the folder where you left them.
+Choose **Change working directory…** from an idle thread's menu. The thread keeps its conversation and link. The next message runs in the destination project folder. Files stay in the folder where you left them.
 
 If a turn fails because its workspace folder is missing, T3 pauses sending and shows recovery options at the end of the conversation. If you restore the folder yourself, use **Check again** to re-enable sending.
 
 - **Change project folder** opens the folder picker on the thread's machine. Threads that use the project folder pick up the new path. For a thread in a missing worktree, **Choose folder** changes that thread's workspace.
-- **Continue without project** moves only this thread to an empty folder managed by T3 Code. Use **Move to project…** when you want to attach it to a project again.
+- **Continue without project** moves only this thread to an empty folder managed by T3 Code. Use **Change working directory…** to pick a new location.
 
 ## Sidebar layout and organization
 
@@ -66,13 +66,14 @@ Mobile shows groups. Create and edit them on web or desktop. Threads on a machin
 
 ### Group threads by project (beta)
 
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.
+On web and desktop, open **Projects → Organize projects**. Enter a name, optionally choose a parent project, icon or default workspace, and click **Create** followed by **Done**. This enables **Group by project**. Your layout and project assignments stay on this device.
 
-On web and desktop, collapsing a project hides all its rows, including the current thread. Its conversation stays open. The number beside the project shows how many threads are hidden.
+- **Start a thread.** Use **+** beside a project or select it in **New thread**, then choose where to run. One project can include threads from multiple directories and machines. Different projects can share a directory. **No project** leaves the thread at the top level. Use **Add working directory** to register another checkout.
+- **Move or reorder.** Drop a thread, a selection of threads, a terminal card or a project on a project heading. Hover to expand it. Drop between rows to place the selection there or on **Top level** to move it out. Use **Undo** to reverse the latest move. You can also right-click a thread and choose **Move to project…**. Moving a row keeps its working directory, files and running processes in place.
+- **Find threads.** Filtering by a project includes its descendants. Collapsing a project hides its contents and keeps the open conversation on screen. Pinned threads stay above the tree. Snoozed and settled threads stay below it. Turn off **Group by project** to return to the flat list.
+- **Upgrade.** Existing folders become projects. A folder that showed its threads together keeps them together. Other folders keep their projects as children. On desktop, WAgent conversations initially follow their workgroup, including conversations in different directories.
 
-**Settings → Appearance → Sidebar thread rows → Customize** controls the layout of pinned, grouped, and ungrouped threads. Toggle **Group by project** inside the preview to compare layouts without changing how your sidebar is grouped.
-
-On desktop, WAgent threads in different directories share a folder when they belong to the same workgroup. Keep **Project name** in your layout to see each thread’s directory. Hover over a thread for its full path. The **+** on a workgroup starts a session in its most recently active directory. You can change it before creating the session.
+**Settings → Appearance → Sidebar thread rows → Customize** controls the layout of pinned, grouped and ungrouped threads. Keep **Project name** in the layout to see a WAgent thread’s directory. Hover over a thread for the full path.
 
 ## Settle, snooze, and archive
 

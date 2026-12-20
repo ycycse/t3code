@@ -16,9 +16,7 @@ type Target = {
   key: string;
   parent: string;
   heading?: boolean;
-  project?: boolean;
   collapsed?: boolean;
-  depth?: number;
   expand?: () => void;
 };
 const root = { anchor: "", parent: "", before: false };
@@ -41,32 +39,24 @@ function moveTerminal(
   return next;
 }
 
+export function useTerminalPlacements(storageKey: string) {
+  return useLocalStorage(storageKey, [], placements);
+}
+
 export function useTerminalLayout(
-  storageKey: string,
+  [list, save]: ReturnType<typeof useTerminalPlacements>,
   targets: Map<string, Target>,
-  hidden?: ReadonlySet<string>,
-  resolveProjectKey?: (key: string) => string,
-  combinedParents?: ReadonlyMap<string, string>,
 ) {
-  const [list, save] = useLocalStorage(storageKey, [], placements);
   const marker = useRef<HTMLElement | null>(null);
   const byKey = new Map(Array.from(targets.values(), (target) => [target.key, target]));
-  function folderKey(key: string) {
-    if (!key.startsWith("folder:")) return key;
-    const resolved = resolveProjectKey
-      ? "folder:" + resolveProjectKey(key.slice("folder:".length))
-      : key;
-    return combinedParents?.get(resolved) ?? resolved;
-  }
-  function locate(saved: Position) {
-    const entry = { ...saved, anchor: folderKey(saved.anchor), parent: folderKey(saved.parent) };
+  function locate(entry: Position) {
     const anchor = byKey.get(entry.anchor);
     if (
       anchor &&
       (anchor.parent === entry.parent || (anchor.heading && anchor.key === entry.parent))
     )
       return entry;
-    if (entry.parent && (byKey.has(entry.parent) || hidden?.has(entry.parent)))
+    if (entry.parent && byKey.has(entry.parent))
       return { anchor: entry.parent, parent: entry.parent, before: false };
     return root;
   }
@@ -77,7 +67,7 @@ export function useTerminalLayout(
       if (!cards.has(id) || placed.has(id)) return;
       placed.add(id);
       const parent = byKey.get(position.parent);
-      if (parent?.collapsed || hidden?.has(position.parent)) return;
+      if (parent?.collapsed) return;
       const key = (position.before ? "before:" : "after:") + position.anchor;
       const slot = slots.get(key) ?? [];
       const card = cards.get(id);
@@ -87,9 +77,7 @@ export function useTerminalLayout(
             key={id}
             className="list-none"
             style={{
-              marginInlineStart: parent.project
-                ? "var(--sidebar-project-indent)"
-                : Math.min((parent.depth ?? 0) + 1, 6) * 12,
+              marginInlineStart: 12,
             }}
           >
             <ul>{card}</ul>

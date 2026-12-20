@@ -7413,7 +7413,6 @@
   "9f8126ae246984b2": "Sesja agenta zostanie uruchomiona ponownie",
   "d9bbb9ad8b910a4f": "Twoja następna wiadomość zrestartuje agenta. Ta rozmowa zostanie zachowana.",
   "8253bf01dd74b3f5": "Przejdź do pliku",
-  "a98430e73239726f": "Dodaj projekt",
   "5e80a98bcdfca4b7": "Otwórz folder WSL",
   "62b66356b58cb841": "Otwórz pull requesty",
   "6e63446be265174c": "Otwórz zgłoszenia",
@@ -17295,7 +17294,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -25265,10 +25269,7 @@
   "152dce2828042b41": "Nie można otworzyć katalogu.",
   "aba9d2a430a66a06": "Poziom główny",
   "d5c8fa1b5d3127db": "Nazwa folderu",
-  "457131b2ba7b6b6e": "Usuń folder",
   "1623189470d44282": "Organizuj projekty",
-  "2dda0f0b94237331": "Foldery grupują projekty tylko na tym pasku bocznym. Pliki pozostają na miejscu.",
-  "baaf07d893736ec8": "Utwórz",
   "d921f0dd54834f4b": "Zarchiwizowane wątki",
   "d7fd5405856262ab": "Skrzynka odbiorcza",
   "64c8feac50855905": "Więcej opcji",
@@ -25292,8 +25293,14 @@
   "907286090a321f93": ["Do 8 obrazów, łącznie ", ["_gt_1"], " MB."],
   "7c8fb627e7e9fde0": "Wybierz obraz PNG, JPEG, GIF lub WebP.",
   "f1044302960decc6": "Usuń obraz",
-  "d8edaa7d620358e9": "Pokaż wątki razem",
-  "8b6361d701741ec4": "Pokaż wątki razem",
   "620ccdb0c66df9b4": "Zalogowano, ale nie udało się zapisać sesji na tym urządzeniu.",
-  "ce4c6ce35c4d87ec": "Pozostań zalogowany na tym urządzeniu"
+  "ce4c6ce35c4d87ec": "Pozostań zalogowany na tym urządzeniu",
+  "0c3f2d477aa80074": "Zaktualizowano pasek boczny",
+  "54c9ab894092e7d4": "Katalog tymczasowy",
+  "7abff3c61217f71e": "Zmień katalog roboczy…",
+  "9d05421baf6e6d4b": "Lokalnie",
+  "b37e9c753fbe7ac3": "Przeciągaj wątki, terminale i projekty na pasku bocznym. Katalogi robocze pozostaną bez zmian.",
+  "b647f53a6b1b9128": "Ikona",
+  "dc8ef188e18b87f7": "Dodaj katalog roboczy",
+  "f11cf0f6b07c914a": "Projekt nadrzędny"
 }

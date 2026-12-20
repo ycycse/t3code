@@ -1,19 +1,9 @@
 import { T, useGT } from "gt-react";
-import {
-  ChevronRightIcon,
-  FolderIcon,
-  FolderPlusIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { matchesSidebarProject, type SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { ChevronRightIcon, FolderIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
 import { updateClientSettings } from "../../hooks/useSettings";
 import { randomUUID, cn } from "../../lib/utils";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
-import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
   Dialog,
   DialogFooter,
@@ -24,148 +14,134 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import {
-  assignProject,
-  directoryPath,
-  removeDirectory,
-  type ProjectDirectory,
-  useProjectDirectories,
+  projectIndex,
+  projectPath,
+  removeProject,
+  saveProject,
+  type SidebarProject,
+  useProjectLayout,
 } from "./projectDirectories";
-
-type SourceIcon = (group: SidebarProjectSnapshot) => ReactNode;
+import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { ProjectOptions } from "./ProjectPicker";
+import { workspaceOptions } from "./ProjectThreadDialog";
 
 export function DirectoryRow({
-  directory,
-  depth,
-  sources,
-  parent,
+  project,
+  collapsed,
+  count,
   onToggle,
+  onNewThread,
+  onEdit,
 }: {
-  directory: ProjectDirectory;
-  depth: number;
-  sources?: {
-    groups: readonly SidebarProjectSnapshot[];
-    sourceIcon: SourceIcon;
-    onNewThread: (group: SidebarProjectSnapshot) => void;
-    count: number;
-  };
-  parent: string;
+  project: SidebarProject;
+  collapsed: boolean;
+  count: number;
   onToggle: () => void;
+  onNewThread: () => void;
+  onEdit: () => void;
 }) {
   const gt = useGT();
-  const rowId = "dir:" + directory.id;
   return (
-    <li
-      className="group/directory relative mt-3 list-none first:mt-0"
-      style={{ marginInlineStart: Math.min(depth, 5) * 12 }}
-    >
+    <li className="group/directory relative list-none">
       <button
         type="button"
-        data-sidebar-row={rowId}
-        data-sidebar-parent={parent ? "dir:" + parent : undefined}
-        aria-expanded={!directory.collapsed}
+        draggable
+        data-sidebar-row={project.id}
+        data-project-folder={project.id}
+        data-sidebar-parent={project.parent || undefined}
+        aria-expanded={!collapsed}
+        aria-label={project.name}
         onClick={onToggle}
-        className={cn(
-          "flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-md px-(--sidebar-row-content-inset) text-sm font-semibold text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          sources && "pe-9",
-        )}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          onEdit();
+        }}
+        className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-(--sidebar-row-content-inset) pe-9 text-xs font-semibold text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ChevronRightIcon
-          className={cn("size-3 shrink-0 text-icon-muted", !directory.collapsed && "rotate-90")}
+          className={cn("size-3 shrink-0 text-icon-muted", !collapsed && "rotate-90")}
         />
-        <FolderIcon className="size-4 shrink-0 text-icon-muted" />
-        <span className="truncate">{directory.name}</span>
-        {sources?.count ? (
+        {project.icon ? (
+          <span className="max-w-6 truncate">{project.icon}</span>
+        ) : (
+          <FolderIcon className="size-4 shrink-0 text-icon-muted" />
+        )}
+        <span className="truncate">{project.name}</span>
+        {!!count && (
           <span className="ms-auto text-2xs font-normal text-sidebar-muted-foreground tabular-nums">
-            {sources.count}
+            {count}
           </span>
-        ) : null}
+        )}
       </button>
-      {sources && sources.groups.length > 0 && (
-        <Menu>
-          <span className="absolute inset-y-0 end-1.5 flex items-center opacity-0 group-hover/directory:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
-            <MenuTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  data-sidebar-action-for={rowId}
-                  aria-label={gt`New thread in ${{ project: directory.name }}`}
-                />
-              }
-            >
-              <PlusIcon />
-            </MenuTrigger>
-          </span>
-          <MenuPopup align="end">
-            {sources.groups.map((group) => (
-              <MenuItem key={group.projectKey} onClick={() => sources.onNewThread(group)}>
-                {sources.sourceIcon(group)}
-                <MenuItemLabel>{group.displayName}</MenuItemLabel>
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      )}
+      <span className="absolute inset-y-0 end-1.5 flex items-center opacity-0 group-hover/directory:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          data-sidebar-action-for={project.id}
+          aria-label={gt`New thread in ${{ project: project.name }}`}
+          onClick={onNewThread}
+        >
+          <PlusIcon />
+        </Button>
+      </span>
     </li>
   );
 }
 
 export function ProjectDirectoryDialog({
-  resolveProjectKey,
-  sourceIcon,
   groups,
+  resolveProjectKey,
+  initial,
   onClose,
   onDone,
 }: {
-  resolveProjectKey: ((key: string) => string) | undefined;
-  sourceIcon: SourceIcon;
   groups: readonly SidebarProjectSnapshot[];
+  resolveProjectKey: ((key: string) => string) | undefined;
+  initial?: SidebarProject | undefined;
   onClose: () => void;
   onDone: () => void;
 }) {
   const gt = useGT();
-  const [saved, save] = useProjectDirectories(resolveProjectKey);
-  const [dirs, setDirs] = useState(saved);
+  const [saved, save] = useProjectLayout(resolveProjectKey);
+  const [layout, setLayout] = useState(saved);
+  const [editing, setEditing] = useState<SidebarProject | undefined>(initial);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [icon, setIcon] = useState(initial?.icon ?? "");
+  const [preferred, setPreferred] = useState(initial?.preferred ?? "");
+  const [parent, setParent] = useState(initial?.parent ?? "");
   const [query, setQuery] = useState("");
-  const [editing, edit] = useState("");
-  const [name, setName] = useState("");
-  const [parent, setParent] = useState("");
-  const paths = dirs.map((dir) => ({ dir, path: directoryPath(dirs, dir) }));
-  const duplicate = dirs.some(
-    (d) =>
-      d.parent === parent && d.id !== editing && d.name.toLowerCase() === name.trim().toLowerCase(),
+  const index = projectIndex(layout, groups);
+  const workspaces = workspaceOptions(groups);
+  const paths = index.choices.map((p) => ({ p, path: projectPath(index.projects, p.id) }));
+  const duplicate = index.projects.some(
+    (p) =>
+      p.parent === parent &&
+      p.id !== editing?.id &&
+      p.name.toLowerCase() === name.trim().toLowerCase(),
   );
-  const options = (except: string) => (
-    <>
-      <option value="">{gt`Top level`}</option>
-      {paths
-        .filter((entry) => !entry.path.some((d) => d.id === except))
-        .map(({ dir, path }) => (
-          <option key={dir.id} value={dir.id}>
-            {path.map((d) => d.name).join(" / ")}
-          </option>
-        ))}
-    </>
-  );
-  const selectStyle =
-    "h-8 w-40 shrink-0 cursor-pointer truncate rounded-md border bg-background px-2 text-xs";
-  function reset() {
-    edit("");
-    setName("");
-    setParent("");
+  function edit(p?: SidebarProject) {
+    setEditing(p);
+    setName(p?.name ?? "");
+    setParent(p?.parent ?? "");
+    setIcon(p?.icon ?? "");
+    setPreferred(p?.preferred ?? "");
   }
   function applyName() {
     if (!name.trim() || duplicate) return;
-    setDirs(
-      editing
-        ? dirs.map((d) => (d.id === editing ? { ...d, name: name.trim(), parent } : d))
-        : [
-            ...dirs,
-            { id: randomUUID(), name: name.trim(), parent, collapsed: false, projects: [] },
-          ],
-    );
-    reset();
+    const project = {
+      ...editing,
+      id: editing?.id ?? "dir:" + randomUUID(),
+      name: name.trim(),
+      icon: icon.trim(),
+      parent,
+      preferred,
+      sources: editing?.sources ?? [],
+    };
+    setLayout(saveProject(layout, project));
+    edit();
   }
+  const selectStyle =
+    "h-8 min-w-0 flex-1 cursor-pointer truncate rounded-md border bg-background px-2 text-xs";
   return (
     <Dialog
       open
@@ -182,97 +158,79 @@ export function ProjectDirectoryDialog({
         <DialogPanel>
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              <T>Folders group projects in this sidebar only. Files stay in place.</T>
+              <T>
+                Drag threads, terminals and projects in the sidebar. Working directories stay
+                unchanged.
+              </T>
             </p>
             <form
-              className="flex items-center gap-2"
+              className="space-y-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 applyName();
               }}
             >
-              <Input
-                autoFocus
-                maxLength={64}
-                aria-label={gt`Folder name`}
-                placeholder={gt`Folder name`}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <select
-                className={selectStyle}
-                aria-label={gt`Parent folder`}
-                value={parent}
-                onChange={(e) => setParent(e.target.value)}
-              >
-                {options(editing)}
-              </select>
-              <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                disabled={!name.trim() || duplicate}
-              >
-                {editing ? (
-                  gt`Save`
-                ) : (
-                  <>
-                    <FolderPlusIcon />
-                    <T>Create</T>
-                  </>
+              <div className="flex items-center gap-2">
+                <div className="w-14 shrink-0">
+                  <Input
+                    aria-label={gt`Icon`}
+                    placeholder="◇"
+                    maxLength={8}
+                    value={icon}
+                    onChange={(e) => setIcon(e.target.value)}
+                  />
+                </div>
+                <Input
+                  autoFocus
+                  maxLength={64}
+                  aria-label={gt`Project name`}
+                  placeholder={gt`Project name`}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                {editing && (
+                  <Button variant="ghost-muted" size="sm" type="button" onClick={() => edit()}>
+                    <T>Cancel</T>
+                  </Button>
                 )}
-              </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={!name.trim() || duplicate}
+                >
+                  {editing ? gt`Save` : gt`Create`}
+                </Button>
+              </div>
+              <div className="flex gap-2">
+                <select
+                  className={selectStyle}
+                  aria-label={gt`Parent project`}
+                  value={parent}
+                  onChange={(e) => setParent(e.target.value)}
+                >
+                  <option value="">{gt`Top level`}</option>
+                  <ProjectOptions projects={index.choices} except={editing?.id} />
+                </select>
+                <select
+                  className={selectStyle}
+                  aria-label={gt`Default workspace`}
+                  value={preferred}
+                  onChange={(e) => setPreferred(e.target.value)}
+                >
+                  <option value="">{gt`Default workspace`}</option>
+                  {workspaces.map((w) => (
+                    <option key={w.key} value={w.key}>
+                      {w.machine} · {w.path}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </form>
             {duplicate && (
               <p className="text-xs text-destructive">
                 <T>This name is already in use.</T>
               </p>
-            )}
-            {dirs.length > 0 && (
-              <div className="max-h-40 overflow-y-auto">
-                {paths.map(({ dir, path }) => (
-                  <div
-                    key={dir.id}
-                    className="flex items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
-                  >
-                    <FolderIcon className="size-4 shrink-0 text-icon-muted" />
-                    <span className="flex-1 truncate">{path.map((d) => d.name).join(" / ")}</span>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-                      <Checkbox
-                        aria-label={gt`Show threads together` + " · " + dir.name}
-                        checked={dir.combined ?? false}
-                        onCheckedChange={(combined) =>
-                          setDirs(dirs.map((d) => (d.id === dir.id ? { ...d, combined } : d)))
-                        }
-                      />
-                      <T>Show threads together</T>
-                    </label>
-                    <Button
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      aria-label={gt`Rename` + " " + dir.name}
-                      onClick={() => {
-                        edit(dir.id);
-                        setName(dir.name);
-                        setParent(dir.parent);
-                      }}
-                    >
-                      <PencilIcon />
-                    </Button>
-                    <Button
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      aria-label={gt`Remove folder` + " " + dir.name}
-                      onClick={() => {
-                        reset();
-                        setDirs(removeDirectory(dirs, dir));
-                      }}
-                    >
-                      <Trash2Icon />
-                    </Button>
-                  </div>
-                ))}
-              </div>
             )}
             <Input
               type="search"
@@ -281,29 +239,45 @@ export function ProjectDirectoryDialog({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <div className="max-h-56 space-y-1 overflow-y-auto">
-              {groups
-                .filter((group) =>
-                  matchesSidebarProject(group, (text) =>
-                    text.toLowerCase().includes(query.trim().toLowerCase()),
-                  ),
-                )
-                .map((g) => (
-                  <label
-                    key={g.projectKey}
-                    className="flex items-center justify-between gap-2 py-0.5 text-sm"
+            <div className="max-h-64 overflow-y-auto">
+              {paths.map(({ p, path }) => {
+                const title = path.map((node) => node.name).join(" / ");
+                if (!title.toLowerCase().includes(query.trim().toLowerCase())) return null;
+                return (
+                  <div
+                    key={p.id}
+                    className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted"
                   >
-                    {sourceIcon(g)}
-                    <span className="min-w-0 flex-1 truncate">{g.displayName}</span>
-                    <select
-                      className={selectStyle}
-                      value={dirs.find((d) => d.projects.includes(g.projectKey))?.id ?? ""}
-                      onChange={(e) => setDirs(assignProject(dirs, g.projectKey, e.target.value))}
+                    {p.icon ? (
+                      <span>{p.icon}</span>
+                    ) : (
+                      <FolderIcon className="size-4 shrink-0 text-icon-muted" />
+                    )}
+                    <span className="flex-1 truncate">{title}</span>
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-label={gt`Rename` + " " + p.name}
+                      onClick={() => edit(p)}
                     >
-                      {options("")}
-                    </select>
-                  </label>
-                ))}
+                      <PencilIcon />
+                    </Button>
+                    {!index.automatic.has(p.id) && (
+                      <Button
+                        variant="ghost-muted"
+                        size="icon-xs"
+                        aria-label={gt`Remove project` + " " + p.name}
+                        onClick={() => {
+                          edit();
+                          setLayout(removeProject(layout, p));
+                        }}
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </DialogPanel>
@@ -314,7 +288,7 @@ export function ProjectDirectoryDialog({
           <Button
             disabled={!!name.trim()}
             onClick={() => {
-              save(dirs);
+              save(layout);
               void updateClientSettings({ boringSidebarEnabled: true });
               onDone();
             }}

@@ -6549,7 +6549,6 @@
   "9f8126ae246984b2": "Agent session will restart",
   "d9bbb9ad8b910a4f": "Your next message restarts the agent. This conversation is kept.",
   "8253bf01dd74b3f5": "Go to file",
-  "a98430e73239726f": "Add project",
   "5e80a98bcdfca4b7": "Open WSL folder",
   "62b66356b58cb841": "Open pull requests",
   "6e63446be265174c": "Open issues",
@@ -15751,7 +15750,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -23319,10 +23327,7 @@
   "152dce2828042b41": "Unable to open this directory.",
   "aba9d2a430a66a06": "Top level",
   "d5c8fa1b5d3127db": "Folder name",
-  "457131b2ba7b6b6e": "Remove folder",
   "1623189470d44282": "Organize projects",
-  "2dda0f0b94237331": "Folders group projects in this sidebar only. Files stay in place.",
-  "baaf07d893736ec8": "Create",
   "d921f0dd54834f4b": "Archived threads",
   "d7fd5405856262ab": "Inbox",
   "64c8feac50855905": "More options",
@@ -23346,8 +23351,14 @@
   "907286090a321f93": ["Up to 8 images, ", ["_gt_1"], " MB total."],
   "7c8fb627e7e9fde0": "Choose a PNG, JPEG, GIF or WebP image.",
   "f1044302960decc6": "Remove image",
-  "d8edaa7d620358e9": "Show threads together",
-  "8b6361d701741ec4": "Show threads together",
   "620ccdb0c66df9b4": "Signed in, but this device could not save the session.",
-  "ce4c6ce35c4d87ec": "Stay signed in on this device"
+  "ce4c6ce35c4d87ec": "Stay signed in on this device",
+  "0c3f2d477aa80074": "Sidebar updated",
+  "54c9ab894092e7d4": "Temporary directory",
+  "7abff3c61217f71e": "Change working directory…",
+  "9d05421baf6e6d4b": "Local",
+  "b37e9c753fbe7ac3": "Drag threads, terminals and projects in the sidebar. Working directories stay unchanged.",
+  "b647f53a6b1b9128": "Icon",
+  "dc8ef188e18b87f7": "Add working directory",
+  "f11cf0f6b07c914a": "Parent project"
 }

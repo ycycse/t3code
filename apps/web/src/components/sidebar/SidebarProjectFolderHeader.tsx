@@ -31,7 +31,7 @@ const FOLDER_DOT_LABEL = {
 } as const;
 
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
-export function sidebarFolderRowId(projectKey: string) {
+function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
 }
 
@@ -81,7 +81,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           <button
             type="button"
             data-sidebar-row={rowId}
-            data-sidebar-parent={props.parent ? "dir:" + props.parent : undefined}
+            draggable
+            data-sidebar-parent={props.parent || undefined}
             data-project-folder={group.projectKey}
             aria-expanded={!collapsed}
             aria-label={

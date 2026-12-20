@@ -69,6 +69,7 @@ function ProjectScopeRowIcon(props: {
 }
 
 export interface SidebarProjectScopeMenuProps {
+  readonly customProjects?: readonly { key: string; name: string }[];
   readonly scopeGroups: readonly SidebarProjectSnapshot[];
   readonly scopedProjectGroups: readonly SidebarProjectSnapshot[];
   readonly projectScopeKeys: readonly string[];
@@ -89,6 +90,7 @@ export interface SidebarProjectScopeMenuProps {
  */
 export function SidebarProjectScopeMenu({
   scopeGroups,
+  customProjects = [],
   scopedProjectGroups,
   projectScopeKeys,
   showProjectEnvironments,
@@ -120,6 +122,7 @@ export function SidebarProjectScopeMenu({
   const baseKeys: readonly string[] = [
     ADD_PROJECT_SCOPE_ITEM_VALUE,
     ALL_PROJECTS_SCOPE_VALUE,
+    ...customProjects.map((p) => p.key),
     ...scopeGroups.map((project) => project.projectKey),
   ];
   const projectGroupByScopeKey: ReadonlyMap<string, SidebarProjectSnapshot> = hasPopupContent
@@ -150,6 +153,8 @@ export function SidebarProjectScopeMenu({
           if (key === ALL_PROJECTS_SCOPE_VALUE || key === ADD_PROJECT_SCOPE_ITEM_VALUE) {
             return false;
           }
+          const entry = customProjects.find((p) => p.key === key);
+          if (entry) return baseFilter.contains(entry.name, normalizedQuery);
           const project = projectGroupByScopeKey.get(key);
           return (
             project !== undefined &&
@@ -160,9 +165,13 @@ export function SidebarProjectScopeMenu({
         });
 
   const labelForKey = (key: string) => {
-    if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add project`;
+    if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add working directory`;
     if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All projects`;
-    return projectGroupByScopeKey.get(key)?.displayName ?? key;
+    return (
+      projectGroupByScopeKey.get(key)?.displayName ??
+      customProjects.find((p) => p.key === key)?.name ??
+      key
+    );
   };
 
   const pinShortcutLabel = hasPopupContent
@@ -252,9 +261,15 @@ export function SidebarProjectScopeMenu({
         render={
           <SidebarHeaderIconButton
             label={
-              scopedProjectGroups.length > 0
+              projectScopeKeys.length > 0
                 ? gt`Projects: ${{
-                    projects: scopedProjectGroups.map((project) => project.displayName).join(", "),
+                    projects: projectScopeKeys
+                      .map(
+                        (key) =>
+                          scopedProjectGroups.find((g) => g.projectKey === key)?.displayName ??
+                          labelForKey(key),
+                      )
+                      .join(", "),
                   }}`
                 : gt`Projects`
             }
@@ -325,9 +340,10 @@ export function SidebarProjectScopeMenu({
             }
             if (event.ctrlKey || event.altKey || event.metaKey) return;
             if (event.shiftKey && event.key === "Enter") {
-              if (!project) return;
+              if (!scopeKey || (!project && !customProjects.some((p) => p.key === scopeKey)))
+                return;
               event.preventDefault();
-              onToggleProjectScopeKey(project.projectKey);
+              onToggleProjectScopeKey(scopeKey);
               return;
             }
             if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) {
@@ -366,16 +382,17 @@ export function SidebarProjectScopeMenu({
                 >
                   <FolderPlusIcon className="size-4 shrink-0" />
                   <span className="min-w-0 truncate text-sm">{label}</span>
-                  {/* Keeps "Add project" as tall as the project rows. */}
+                  {/* Keeps the add action as tall as the project rows. */}
                   <span className="ml-auto size-7 shrink-0 sm:size-6" />
                 </ComboboxItem>
               );
             }
             const project = projectGroupByScopeKey.get(key) ?? null;
             const remote = project && isWagentEnvironment(project.environmentId);
-            const isSelected = project
-              ? projectScopeKeySet.has(key)
-              : projectScopeKeys.length === 0;
+            const isSelected =
+              key !== ALL_PROJECTS_SCOPE_VALUE
+                ? projectScopeKeySet.has(key)
+                : projectScopeKeys.length === 0;
             return (
               <ComboboxItem
                 key={key}

@@ -27,6 +27,7 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | `place:${string}`
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -431,7 +432,7 @@ export function buildSidebarThreadMenuItems(
       ? [
           {
             id: "move-workspace" as const,
-            label: resolve(msg("Move to project…")),
+            label: resolve(msg("Change working directory…")),
             disabled: state.isRunning,
           },
         ]
@@ -630,7 +631,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "move-workspace" as const,
-            label: resolve(msg("Move to project…")),
+            label: resolve(msg("Change working directory…")),
             icon: "folder",
             disabled: state.isRunning,
           },

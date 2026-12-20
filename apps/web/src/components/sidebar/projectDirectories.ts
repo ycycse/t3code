@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 
 const Directories = Schema.Array(
@@ -7,6 +8,7 @@ const Directories = Schema.Array(
     name: Schema.String,
     parent: Schema.String,
     collapsed: Schema.Boolean,
+    combined: Schema.optionalKey(Schema.Boolean),
     projects: Schema.Array(Schema.String),
   }),
 );
@@ -69,6 +71,30 @@ export function directoryPath(dirs: ProjectDirectories, directory: ProjectDirect
   return path;
 }
 
+// Combined folders only participate in the thread list. Pickers, creation and
+// commands still act on the original environment and project of each thread.
+export function listProjectGroups<
+  G extends Pick<SidebarProjectSnapshot, "projectKey" | "memberProjectRefs">,
+>(groups: readonly G[], directories: ProjectDirectories) {
+  const combined = directories.filter((dir) => dir.combined);
+  if (!combined.length) return groups;
+  const remaining = new Map(groups.map((g) => [g.projectKey, g]));
+  const folders = combined.map((directory) => {
+    const members = directory.projects.flatMap((key) => {
+      const group = remaining.get(key);
+      remaining.delete(key);
+      return group ? [group] : [];
+    });
+    return {
+      projectKey: "dir:" + directory.id,
+      directory,
+      members,
+      memberProjectRefs: members.flatMap((group) => group.memberProjectRefs),
+    };
+  });
+  return [...remaining.values(), ...folders];
+}
+
 export function projectTree<F extends { group: { projectKey: string } }>(
   dirs: ProjectDirectories,
   folders: readonly F[],
@@ -77,14 +103,22 @@ export function projectTree<F extends { group: { projectKey: string } }>(
   type Row = { depth: number; parent: string } & ({ directory: ProjectDirectory } | { folder: F });
   const rows: Row[] = [];
   const hidden = new Set<string>();
+  const combinedParents = new Map<string, string>();
   const byKey = new Map(folders.map((folder) => [folder.group.projectKey, folder]));
   const seen = new Set<string>();
   const visit = (parent: string, depth: number, closed: string) => {
     for (const directory of dirs) {
       if (directory.parent !== parent || seen.has(directory.id)) continue;
       seen.add(directory.id);
-      if (!closed) rows.push({ directory, depth, parent });
-      else hidden.add("dir:" + directory.id);
+      const key = "dir:" + directory.id;
+      const combined = directory.combined ? byKey.get(key) : undefined;
+      if (combined) {
+        byKey.delete(key);
+        for (const project of directory.projects) combinedParents.set("folder:" + project, key);
+      }
+      if (closed) hidden.add(key);
+      else if (combined) rows.push({ folder: combined, depth, parent });
+      else rows.push({ directory, depth, parent });
       const collapsed = closed || (directory.collapsed ? "dir:" + directory.id : "");
       visit(directory.id, depth + 1, collapsed);
       for (const key of directory.projects) {
@@ -99,5 +133,5 @@ export function projectTree<F extends { group: { projectKey: string } }>(
   // An explicit filter reveals matches without mutating the all-projects tree.
   if (!scoped) visit("", 0, "");
   for (const folder of byKey.values()) rows.push({ folder, depth: 0, parent: "" });
-  return { rows, hidden };
+  return { rows, hidden, combinedParents };
 }

@@ -1,10 +1,19 @@
 import { T, useGT } from "gt-react";
-import { ChevronRightIcon, FolderIcon, FolderPlusIcon, PencilIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import {
+  ChevronRightIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { matchesSidebarProject, type SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { updateClientSettings } from "../../hooks/useSettings";
 import { randomUUID, cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
   Dialog,
   DialogFooter,
@@ -22,47 +31,94 @@ import {
   useProjectDirectories,
 } from "./projectDirectories";
 
+type SourceIcon = (group: SidebarProjectSnapshot) => ReactNode;
+
 export function DirectoryRow({
   directory,
   depth,
+  sources,
   parent,
   onToggle,
 }: {
   directory: ProjectDirectory;
   depth: number;
+  sources?: {
+    groups: readonly SidebarProjectSnapshot[];
+    sourceIcon: SourceIcon;
+    onNewThread: (group: SidebarProjectSnapshot) => void;
+    count: number;
+  };
   parent: string;
   onToggle: () => void;
 }) {
+  const gt = useGT();
+  const rowId = "dir:" + directory.id;
   return (
     <li
-      className="mt-3 list-none first:mt-0"
+      className="group/directory relative mt-3 list-none first:mt-0"
       style={{ marginInlineStart: Math.min(depth, 5) * 12 }}
     >
       <button
         type="button"
-        data-sidebar-row={"dir:" + directory.id}
+        data-sidebar-row={rowId}
         data-sidebar-parent={parent ? "dir:" + parent : undefined}
         aria-expanded={!directory.collapsed}
         onClick={onToggle}
-        className="flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-md px-(--sidebar-row-content-inset) text-sm font-semibold text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-md px-(--sidebar-row-content-inset) text-sm font-semibold text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          sources && "pe-9",
+        )}
       >
         <ChevronRightIcon
           className={cn("size-3 shrink-0 text-icon-muted", !directory.collapsed && "rotate-90")}
         />
         <FolderIcon className="size-4 shrink-0 text-icon-muted" />
         <span className="truncate">{directory.name}</span>
+        {sources?.count ? (
+          <span className="ms-auto text-2xs font-normal text-sidebar-muted-foreground tabular-nums">
+            {sources.count}
+          </span>
+        ) : null}
       </button>
+      {sources && sources.groups.length > 0 && (
+        <Menu>
+          <span className="absolute inset-y-0 end-1.5 flex items-center opacity-0 group-hover/directory:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  data-sidebar-action-for={rowId}
+                  aria-label={gt`New thread in ${{ project: directory.name }}`}
+                />
+              }
+            >
+              <PlusIcon />
+            </MenuTrigger>
+          </span>
+          <MenuPopup align="end">
+            {sources.groups.map((group) => (
+              <MenuItem key={group.projectKey} onClick={() => sources.onNewThread(group)}>
+                {sources.sourceIcon(group)}
+                <MenuItemLabel>{group.displayName}</MenuItemLabel>
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      )}
     </li>
   );
 }
 
 export function ProjectDirectoryDialog({
   resolveProjectKey,
+  sourceIcon,
   groups,
   onClose,
   onDone,
 }: {
   resolveProjectKey: ((key: string) => string) | undefined;
+  sourceIcon: SourceIcon;
   groups: readonly SidebarProjectSnapshot[];
   onClose: () => void;
   onDone: () => void;
@@ -181,6 +237,16 @@ export function ProjectDirectoryDialog({
                   >
                     <FolderIcon className="size-4 shrink-0 text-icon-muted" />
                     <span className="flex-1 truncate">{path.map((d) => d.name).join(" / ")}</span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                      <Checkbox
+                        aria-label={gt`Show threads together` + " · " + dir.name}
+                        checked={dir.combined ?? false}
+                        onCheckedChange={(combined) =>
+                          setDirs(dirs.map((d) => (d.id === dir.id ? { ...d, combined } : d)))
+                        }
+                      />
+                      <T>Show threads together</T>
+                    </label>
                     <Button
                       variant="ghost-muted"
                       size="icon-xs"
@@ -227,7 +293,8 @@ export function ProjectDirectoryDialog({
                     key={g.projectKey}
                     className="flex items-center justify-between gap-2 py-0.5 text-sm"
                   >
-                    <span className="min-w-0 truncate">{g.displayName}</span>
+                    {sourceIcon(g)}
+                    <span className="min-w-0 flex-1 truncate">{g.displayName}</span>
                     <select
                       className={selectStyle}
                       value={dirs.find((d) => d.projects.includes(g.projectKey))?.id ?? ""}

@@ -748,6 +748,7 @@ type SidebarThreadRowProps = {
   detached?: boolean | undefined;
   unreadOverride?: boolean;
   preview?: boolean;
+  combined?: boolean;
   directoryName?: string | undefined;
   sourceIcon?: ReactNode;
 };
@@ -1441,7 +1442,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const sourceByName = props.project && props.projectDisplayName && shows("projectName");
   const leadingSource = sourceByName ? null : sourceIcon;
   const projectFavicon =
-    !props.directoryName && (leadingSource || props.project) ? (
+    !props.combined && !props.directoryName && (leadingSource || props.project) ? (
       <ProjectLabel
         sourceIcon={leadingSource}
         project={props.project}
@@ -1590,6 +1591,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "projectName":
         return props.projectDisplayName ? (
           <>
+            {props.combined && sourceByName && sourceIcon}
             <span
               className={cn(
                 "truncate font-normal text-secondary-label text-xs",
@@ -1598,7 +1600,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             >
               {props.directoryName ?? props.projectDisplayName}
             </span>
-            {sourceByName && sourceIcon}
+            {!props.combined && sourceByName && sourceIcon}
           </>
         ) : null;
       case "environment":
@@ -1759,10 +1761,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         outline ? "relative" : "[content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
         props.followsGroupDrag && "z-20 bg-sidebar",
-        // Leave a gap between the guide and the selected surface. The inner ps-1.5 keeps
-        // the text aligned with the project icon (5.5 + 1.5 = 7 spacing units).
-        grouped &&
-          "relative ps-5.5 before:pointer-events-none before:absolute before:inset-y-0 before:start-4 before:w-px before:bg-sidebar-foreground/10",
+        grouped && "ps-(--sidebar-project-indent)",
         (props.dragInGroup ?? outline) && "ps-5",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
@@ -1829,7 +1828,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset)",
-            grouped ? "py-1.25 ps-1.5" : "py-(--sidebar-content-inset)",
+            grouped ? "py-1.25" : "py-(--sidebar-content-inset)",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
@@ -1849,6 +1848,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {draftIndicator}
+              {props.combined && leadingSource}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}

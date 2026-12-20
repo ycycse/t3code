@@ -16,6 +16,7 @@ type Target = {
   key: string;
   parent: string;
   heading?: boolean;
+  project?: boolean;
   collapsed?: boolean;
   depth?: number;
   expand?: () => void;
@@ -45,13 +46,17 @@ export function useTerminalLayout(
   targets: Map<string, Target>,
   hidden?: ReadonlySet<string>,
   resolveProjectKey?: (key: string) => string,
+  combinedParents?: ReadonlyMap<string, string>,
 ) {
   const [list, save] = useLocalStorage(storageKey, [], placements);
   const marker = useRef<HTMLElement | null>(null);
   const byKey = new Map(Array.from(targets.values(), (target) => [target.key, target]));
   function folderKey(key: string) {
-    if (!resolveProjectKey || !key.startsWith("folder:")) return key;
-    return "folder:" + resolveProjectKey(key.slice("folder:".length));
+    if (!key.startsWith("folder:")) return key;
+    const resolved = resolveProjectKey
+      ? "folder:" + resolveProjectKey(key.slice("folder:".length))
+      : key;
+    return combinedParents?.get(resolved) ?? resolved;
   }
   function locate(saved: Position) {
     const entry = { ...saved, anchor: folderKey(saved.anchor), parent: folderKey(saved.parent) };
@@ -82,7 +87,7 @@ export function useTerminalLayout(
             key={id}
             className="list-none"
             style={{
-              marginInlineStart: parent.key.startsWith("folder:")
+              marginInlineStart: parent.project
                 ? "var(--sidebar-project-indent)"
                 : Math.min((parent.depth ?? 0) + 1, 6) * 12,
             }}

@@ -1,7 +1,10 @@
 import { expect, it } from "vite-plus/test";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { groupSidebarThreadsByProject } from "../Sidebar.logic";
 import { projectCatalog, wagentProjectKey } from "../wagent/adapter";
 import {
   assignProject,
+  listProjectGroups,
   projectTree,
   removeDirectory,
   resolveDirectoryProjects,
@@ -61,4 +64,51 @@ it("keeps the first manual folder for a merged workgroup and preserves disconnec
   expect(merged.map((d) => d.projects)).toEqual([[offline, current], ["user:wagent-ungrouped"]]);
   expect(resolveDirectoryProjects(merged, resolve)).toEqual(merged);
   expect(resolveDirectoryProjects(dirs, undefined)).toBe(dirs);
+});
+
+it("mixes only direct members in input order without losing their original environment or placement", () => {
+  const group = (key: string) => ({
+    projectKey: key,
+    memberProjectRefs: [
+      { environmentId: EnvironmentId.make(key), projectId: ProjectId.make("repo") },
+    ],
+  });
+  const local = group("local");
+  const remote = group("remote");
+  const other = group("other");
+  const groups = [local, remote, other];
+  const dirs = [root, { ...child, combined: true, projects: ["remote", "offline-team", "local"] }];
+  const mixed = listProjectGroups(groups, dirs);
+  const active = [local, remote, other, local].map((g, i) => ({
+    ...g.memberProjectRefs[0]!,
+    id: i,
+  }));
+  const buckets = groupSidebarThreadsByProject(mixed, active, () => true);
+  const view = projectTree(dirs, buckets, false);
+  expect(
+    view.rows.map((row) => ("folder" in row ? row.folder.group.projectKey : row.directory.name)),
+  ).toEqual(["Work", "dir:b", "other"]);
+  const combined = buckets.find((f) => f.group.projectKey === "dir:b")!;
+  expect(combined.threads).toEqual([active[0], active[1], active[3]]);
+  expect(view.combinedParents.get("folder:local")).toBe("dir:b");
+  const closed = projectTree([{ ...root, collapsed: true }, dirs[1]!], buckets, false);
+  expect(closed.hidden.has("dir:b")).toBe(true);
+  expect(closed.rows).toHaveLength(2);
+  const offline = listProjectGroups([local, other], dirs);
+  expect(offline.find((g) => g.projectKey === "dir:b")?.memberProjectRefs).toEqual(
+    local.memberProjectRefs,
+  );
+  const separate = [root, { ...dirs[1]!, combined: false }];
+  const restored = projectTree(
+    separate,
+    groupSidebarThreadsByProject(listProjectGroups(groups, separate), active, () => true),
+    false,
+  );
+  expect(restored.combinedParents.size).toBe(0);
+  expect(
+    restored.rows.map((row) =>
+      "folder" in row ? row.folder.group.projectKey : row.directory.name,
+    ),
+  ).toEqual(["Work", "Research", "remote", "local", "other"]);
+  expect(dirs[1]!.projects).toEqual(["remote", "offline-team", "local"]);
 });

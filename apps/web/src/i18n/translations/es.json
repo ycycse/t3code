@@ -23645,5 +23645,7 @@
   "7e82a8ee68ecde66": "Espera a que se carguen las imágenes y vuelve a intentarlo.",
   "907286090a321f93": ["Hasta 8 imágenes y ", ["_gt_1"], " MB en total."],
   "7c8fb627e7e9fde0": "Elige una imagen PNG, JPEG, GIF o WebP.",
-  "f1044302960decc6": "Quitar imagen"
+  "f1044302960decc6": "Quitar imagen",
+  "d8edaa7d620358e9": "Ver hilos juntos",
+  "8b6361d701741ec4": "Ver hilos juntos"
 }

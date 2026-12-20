@@ -1414,6 +1414,11 @@ describe("sidebar thread card layout", () => {
         .getBoundingClientRect();
       expect(projectName.top).toBeGreaterThan(title.bottom);
     }
+    // An explicitly placed third line (no leading spacer) stays where it was put.
+    const agents = nested.element().querySelector('[data-slot="sidebar-agents"]')!;
+    expect(agents.getBoundingClientRect().top).toBeGreaterThan(
+      nested.getByText("Notebook", { exact: true }).element().getBoundingClientRect().bottom,
+    );
     const height = nested.element().getBoundingClientRect().height;
     await userEvent.click(screen.getByRole("button", { name: "Customize" }));
     const dialog = page.getByRole("dialog");

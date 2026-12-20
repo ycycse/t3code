@@ -1,4 +1,4 @@
-import type { SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
+import type { SidebarRowLayout, SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
 
 export * from "@t3tools/client-runtime/thread-row-layout";
 
@@ -25,4 +25,29 @@ export function sidebarRowItemFlexClassName(token: SidebarRowToken, titleStretch
     default:
       return "shrink-0";
   }
+}
+
+/** A lone right-aligned provider belongs beside the directory in a project list.
+ * Keep separate lines for real activity, branch names and manually positioned items. */
+export function projectRowLines(
+  layout: SidebarRowLayout,
+  hasContent: (token: SidebarRowToken) => boolean,
+) {
+  if (
+    !layout.top.some((token) => token.id === "title") ||
+    !layout.middle.some((token) => token.id === "projectName" && hasContent(token))
+  )
+    return layout;
+
+  const footer = layout.bottom.filter(hasContent);
+  const [spacer, agents] = footer;
+  if (footer.length !== 2 || spacer?.id !== "spacer" || agents?.id !== "agents") return layout;
+
+  const middle = [...layout.middle];
+  // Keep a custom spacer where it was. Otherwise align the time with the provider.
+  if (!middle.some((token) => token.id === "spacer")) {
+    middle.splice(middle.at(-1)?.id === "time" ? middle.length - 1 : middle.length, 0, spacer);
+  }
+  middle.push(agents);
+  return { top: layout.top, middle, bottom: [] };
 }

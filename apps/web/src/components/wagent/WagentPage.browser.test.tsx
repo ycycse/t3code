@@ -658,6 +658,21 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
     ...DEFAULT_CLIENT_SETTINGS,
     boringSidebarEnabled: true,
     boringSidebarMultilineRows: false,
+    sidebarRowLayout: {
+      top: ["title:truncate", "spacer"],
+      middle: ["projectIcon", "projectName", "time"],
+      bottom: [
+        "environment",
+        "spacer",
+        "terminals",
+        "subagents",
+        "pullRequest",
+        "issues",
+        "agents",
+      ],
+      hidden: ["branch"],
+      keep: ["middle", "bottom"],
+    },
   });
   const catalog = (ids: string[]) => ({
     projects: [
@@ -665,7 +680,14 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
         id: "p",
         name: "Sample",
         path: "/sample",
-        sessions: ids.map((id) => ({ id, title: id, archived: false, wagentWorkspace: "Team" })),
+        sessions: ids.map((id) => ({
+          id,
+          title: id,
+          archived: false,
+          wagentWorkspace: "Team",
+          wagentKind: "codex",
+          updatedAt: 1_740_000_000,
+        })),
       },
     ],
   });
@@ -725,6 +747,25 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
   expect(parseFloat(getComputedStyle(directory.element()).fontSize)).toBeLessThan(
     parseFloat(getComputedStyle(childTitle.element()).fontSize),
   );
+  // With fixed heights the provider used to sit alone on a third line in every group.
+  const info = directory.element().getBoundingClientRect();
+  const provider = alpha
+    .element()
+    .querySelector('[data-slot="sidebar-agents"]')!
+    .getBoundingClientRect();
+  expect(provider.width).toBeGreaterThan(0);
+  const time = alpha
+    .getByText(/^\d+d$/)
+    .element()
+    .getBoundingClientRect();
+  expect(time.left).toBeGreaterThan(info.right);
+  expect(provider.left).toBeGreaterThan(time.right);
+  expect(provider.top + provider.height / 2).toBeCloseTo(info.top + info.height / 2, 0);
+  const card = alpha.element().getBoundingClientRect();
+  expect(provider.right).toBeLessThanOrEqual(card.right);
+  expect(card.bottom - info.bottom).toBeLessThan(info.height);
+  const item = alpha.element().closest("[data-thread-item]")!;
+  expect(getComputedStyle(item).containIntrinsicSize).toBe(`auto ${card.height}px`);
   await userEvent.hover(alpha);
   await expect.element(page.getByText("/sample", { exact: true })).toBeVisible();
   await userEvent.unhover(alpha);
@@ -752,8 +793,13 @@ it("shows the WAgent mark in folders and never redirects a removed session's dra
     pin.element().closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section"),
   ).toBe("pinned");
   await expectWillMark(pin.element());
+  // Outside the project the original three-line layout still applies.
+  const pinnedProvider = pin.element().querySelector('[data-slot="sidebar-agents"]')!;
+  expect(pinnedProvider.getBoundingClientRect().top).toBeGreaterThan(
+    pin.getByText("Team / Sample", { exact: true }).element().getBoundingClientRect().bottom,
+  );
   await userEvent.hover(pin);
-  await expect.element(page.getByText(/Beta.*Team \/ Sample/)).toBeVisible();
+  await expect.element(page.getByText("Beta, Team / Sample", { exact: true })).toBeVisible();
   expect(pin.element().querySelector('[data-slot="project-monogram"]')?.textContent).toBe("SE");
   await pin.getByRole("button", { name: "Unpin thread" }).click();
   await expect.element(pin.getByText("Sample", { exact: true })).toBeVisible();

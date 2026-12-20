@@ -149,6 +149,7 @@ import {
 } from "./SidebarThreadHostPressure";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
+  projectRowLines,
   resolveSidebarRowLines,
   sidebarRowItemFlexClassName,
   type SidebarRowItemId,
@@ -547,15 +548,16 @@ export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
 /** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
 export function sidebarCardHeightRem(input: {
+  grouped?: boolean;
   middleFolds: boolean;
   bottomFolds: boolean;
   titleLine: Exclude<SidebarRowLine, "hidden">;
   reservesWrappedTitle: boolean;
 }): number {
   return (
-    (16 +
+    ((input.grouped ? 10 : 16) +
       20 +
-      (input.middleFolds ? 0 : 24) +
+      (input.middleFolds ? 0 : input.grouped ? 20 : 24) +
       (input.bottomFolds ? 0 : input.titleLine === "bottom" ? 22 : 18) +
       (input.reservesWrappedTitle ? 20 : 0)) /
     16
@@ -1639,7 +1641,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return issueBadge;
       case "agents":
         return (
-          <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">
+          <span
+            data-slot="sidebar-agents"
+            aria-hidden
+            className="pointer-events-none inline-flex shrink-0 items-center gap-1"
+          >
             {providerIcon}
           </span>
         );
@@ -1692,11 +1698,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
+  const grouped = variant === "folder";
+  const hasContent = (token: SidebarRowToken) => nodeFor(token) !== null;
   const resolvedLines = resolveSidebarRowLines({
-    lines: props.layout,
+    lines: grouped ? projectRowLines(props.layout, hasContent) : props.layout,
     titleLine,
     keepLines: props.layout.keepLines,
-    hasContent: (token) => nodeFor(token) !== null,
+    hasContent,
   });
   const middleFolds = resolvedLines.middle === null;
   const bottomFolds = resolvedLines.bottom === null;
@@ -1730,6 +1738,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Summed in px at the 16px default, then set in rem so the card grows with the interface font
   // size like its contents do.
   const cardHeight = `${sidebarCardHeightRem({
+    grouped,
     middleFolds,
     bottomFolds,
     titleLine,
@@ -1750,7 +1759,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         outline ? "relative" : "[content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
         props.followsGroupDrag && "z-20 bg-sidebar",
-        variant === "folder" && "ps-(--sidebar-project-indent)",
+        // Leave a gap between the guide and the selected surface. The inner ps-1.5 keeps
+        // the text aligned with the project icon (5.5 + 1.5 = 7 spacing units).
+        grouped &&
+          "relative ps-5.5 before:pointer-events-none before:absolute before:inset-y-0 before:start-4 before:w-px before:bg-sidebar-foreground/10",
         (props.dragInGroup ?? outline) && "ps-5",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
@@ -1816,7 +1828,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             unstyled contents would overflow a fixed height onto the next card. */}
         <div
           className={cn(
-            "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            "relative z-10 px-(--sidebar-row-content-inset)",
+            grouped ? "py-1.25 ps-1.5" : "py-(--sidebar-content-inset)",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
@@ -1975,7 +1988,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {middleFolds ? null : (
             <div
               className={cn(
-                "mt-1 flex min-w-0 gap-1.5 overflow-hidden",
+                "flex min-w-0 gap-1.5 overflow-hidden",
+                !grouped && "mt-1",
                 LINE_BADGE_ROOM_CLASS_NAME,
                 titleWraps && titleLine === "middle"
                   ? titleGrows

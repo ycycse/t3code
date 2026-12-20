@@ -4399,7 +4399,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           continue;
                         }
                         if (tree && item.marker === "active-placeholder") {
-                          for (const row of tree.rows) {
+                          for (const [index, row] of tree.rows.entries()) {
                             if ("directory" in row) {
                               const { directory } = row;
                               items.push(
@@ -4484,10 +4484,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               );
                             }
                             if (row.depth) {
+                              const previous = tree.rows[index - 1];
+                              const followsParent =
+                                previous &&
+                                "directory" in previous &&
+                                previous.directory.id === row.parent;
                               items.push(
                                 <li
                                   key={"nested:" + folderRow}
-                                  className="mt-1 list-none"
+                                  className={cn("list-none", !followsParent && "mt-3")}
                                   style={{ marginInlineStart: Math.min(row.depth, 5) * 12 }}
                                 >
                                   <ul className="flex flex-col gap-px">{items.splice(start)}</ul>

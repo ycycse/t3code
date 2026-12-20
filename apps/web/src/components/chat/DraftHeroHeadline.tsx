@@ -239,7 +239,7 @@ export function DraftHeroHeadline({
             />
           }
         >
-          {separateProject ? gt`Temporary directory` : <T>or start without a project</T>}
+          {separateProject ? gt`Switch to an automatic folder` : <T>or start without a project</T>}
         </TooltipTrigger>
         {noProjectShortcut ? <TooltipPopup side="bottom">{noProjectShortcut}</TooltipPopup> : null}
       </Tooltip>
@@ -340,7 +340,7 @@ function DraftHeroProjectPicker({
   const gt = useGT();
   const triggerLabel = isScratchDraft
     ? separateProject
-      ? gt`Temporary directory`
+      ? gt`Automatic folder`
       : gt`No project`
     : (resolvedProjectTitle ?? gt`Choose a project`);
   const [pickerOpen, setPickerOpen] = useState(false);

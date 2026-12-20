@@ -1,16 +1,18 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  findProjectByPath,
-  inferProjectTitleFromPath,
-} from "@t3tools/client-runtime/state/projects";
+import { findExistingAddProject } from "@t3tools/client-runtime/operations/projects";
+import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
 import { useAtomValue } from "@effect/atom-react";
-import type { DesktopAppActivationRequest } from "@t3tools/contracts";
+import type {
+  DesktopAppActivationRequest,
+  EnvironmentId,
+  ScopedProjectRef,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";
 import { m } from "../i18n/messages";
 import { newProjectId } from "../lib/utils";
-import { readProjects, waitForProject } from "../state/entities";
+import { readProject, readProjects, waitForProject } from "../state/entities";
 import { useEnvironment } from "../state/environments";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { projectEnvironment } from "../state/projects";
@@ -20,83 +22,65 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { reportProjectFailure } from "./useProjectGroupUpdate";
 import { useNewThreadHandler } from "./useHandleNewThread";
 
-/**
- * Opens a folder on this computer as a project in this computer's environment: an
- * existing project opens (and unarchives), a new one is added. Used by `t3 <dir>`
- * activations and folders dropped on the sidebar. `ready` is false until that
- * environment's projects have loaded, so a known folder is not added twice.
- */
-export function useOpenLocalWorkspace() {
-  const localEnvironment = useEnvironment(useAtomValue(localEnvironmentIdAtom));
-  const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
-  const updateProject = useOrchestrationCommand(projectEnvironment.update, {
-    label: "project unarchive",
-  });
-  const openThread = useNewThreadHandler();
-  const shellHasSnapshot = useEnvironmentShellHasSnapshot(localEnvironment?.environmentId ?? null);
-  const ready =
-    localEnvironment?.connection.phase === "connected" &&
-    localEnvironment.serverConfig !== null &&
-    shellHasSnapshot;
+export function useWorkspaceFolder() {
+  const create = useAtomCommand(projectEnvironment.create, { reportFailure: false });
+  const update = useOrchestrationCommand(projectEnvironment.update, { label: "project unarchive" });
+  const start = useNewThreadHandler();
 
-  const open = (request: DesktopAppActivationRequest) =>
-    handleDesktopAppActivationRequest(request, {
-      getTarget: () => {
-        if (
-          localEnvironment?.connection.phase !== "connected" ||
-          localEnvironment.serverConfig === null
-        ) {
-          return null;
-        }
-        return {
-          environmentId: localEnvironment.environmentId,
-          platform: localEnvironment.serverConfig.environment.platform.os,
-        };
-      },
-      findProject: (environmentId, workspaceRoot) =>
-        findProjectByPath(
-          readProjects().filter((project) => project.environmentId === environmentId),
-          workspaceRoot,
-        ) ?? null,
-      createProject: async (environmentId, workspaceRoot) => {
-        const projectId = newProjectId();
-        const result = await createProject({
-          environmentId,
-          input: {
-            projectId,
-            title: inferProjectTitleFromPath(workspaceRoot),
-            workspaceRoot,
-            createWorkspaceRootIfMissing: false,
-            defaultModelSelection: null,
-          },
-        });
-        if (result._tag === "Failure") {
-          const error = squashAtomCommandFailure(result);
-          throw error instanceof Error
-            ? error
-            : new Error(m(msg("T3 Code could not add the project.")));
-        }
-        return projectId;
-      },
-      waitForProject: async (projectRef) => {
-        await waitForProject(projectRef);
-      },
-      openThread: (projectRef) => {
-        const project = readProjects().find(
-          (candidate) =>
-            candidate.environmentId === projectRef.environmentId &&
-            candidate.id === projectRef.projectId,
-        );
-        // Opening an archived project's folder again brings the project back.
-        if (project?.archivedAt != null) {
-          void updateProject({
-            environmentId: projectRef.environmentId,
-            input: { projectId: projectRef.projectId, archived: false },
-          }).then((result) => reportProjectFailure(m(msg("Failed to unarchive project")), result));
-        }
-        return openThread(projectRef);
+  const findProject = (environmentId: EnvironmentId, path: string) =>
+    findExistingAddProject({ projects: readProjects(), environmentId, path });
+  const createProject = async (
+    environmentId: EnvironmentId,
+    workspaceRoot: string,
+    createWorkspaceRootIfMissing = false,
+  ) => {
+    const projectId = newProjectId();
+    const result = await create({
+      environmentId,
+      input: {
+        projectId,
+        title: inferProjectTitleFromPath(workspaceRoot),
+        workspaceRoot,
+        createWorkspaceRootIfMissing,
+        defaultModelSelection: null,
       },
     });
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      throw error instanceof Error
+        ? error
+        : new Error(m(msg("T3 Code could not add the project.")));
+    }
+    return projectId;
+  };
+  const openThread = (ref: ScopedProjectRef) => {
+    if (readProject(ref)?.archivedAt != null) {
+      void update({
+        environmentId: ref.environmentId,
+        input: { projectId: ref.projectId, archived: false },
+      }).then((result) => reportProjectFailure(m(msg("Failed to unarchive project")), result));
+    }
+    return start(ref);
+  };
+  return { findProject, createProject, openThread };
+}
 
-  return { ready, open };
+/** Existing folders opened from the CLI or dropped on the sidebar must already exist. */
+export function useOpenLocalWorkspace() {
+  const local = useEnvironment(useAtomValue(localEnvironmentIdAtom));
+  const folder = useWorkspaceFolder();
+  const shellHasSnapshot = useEnvironmentShellHasSnapshot(local?.environmentId ?? null);
+  const target =
+    local?.connection.phase === "connected" && local.serverConfig !== null
+      ? { environmentId: local.environmentId, platform: local.serverConfig.environment.platform.os }
+      : null;
+  const open = (request: DesktopAppActivationRequest) =>
+    handleDesktopAppActivationRequest(request, {
+      ...folder,
+      getTarget: () => target,
+      waitForProject: async (ref) => {
+        await waitForProject(ref);
+      },
+    });
+  return { ready: target !== null && shellHasSnapshot, open };
 }

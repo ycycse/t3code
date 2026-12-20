@@ -186,6 +186,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   right: calc(var(--workspace-controls-right) + var(--notes-width, 0px));
 }
 
+html[data-notes-overlay="expanded"] [data-sidebar-control],
 html[data-notes-overlay] :is(.workspace-fixed-controls, [data-workspace-titlebar-controls]) {
   display: none;
 }

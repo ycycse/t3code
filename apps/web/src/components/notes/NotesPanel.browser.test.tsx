@@ -92,9 +92,11 @@ it("keeps native titlebar buttons clear of Tasks during resize, overlay and clos
     useNotebook.setState(before, true);
   });
   using _cleanup = cleanup;
+  useNotebook.setState({ ready: true });
   await using screen = await render(
     <SidebarProvider>
       <div className="flex-1">
+        <div data-sidebar-control="">Main sidebar</div>
         <WorkspaceTitlebarControls
           showMaximizeControl={false}
           rightPanelOpen={false}
@@ -118,19 +120,39 @@ it("keeps native titlebar buttons clear of Tasks during resize, overlay and clos
     openNotes();
   });
   await userEvent.click(button("Tasks"));
-  const panel = screen.container.querySelector("[data-notes-panel]")!;
-  const initialWidth = panel.getBoundingClientRect().width;
+  const panel = () => screen.container.querySelector("[data-notes-panel]")!;
+  const initialWidth = panel().getBoundingClientRect().width;
   const aligned = async () => {
-    await expect.poll(right).toBe(original - panel.getBoundingClientRect().width);
-    expect(right()).toBeLessThan(panel.getBoundingClientRect().left);
+    await expect.poll(right).toBe(original - panel().getBoundingClientRect().width);
+    expect(right()).toBeLessThan(panel().getBoundingClientRect().left);
   };
   await aligned();
   button("Resize notes").element().focus();
   await userEvent.keyboard("{ArrowLeft}");
-  expect(panel.getBoundingClientRect().width).toBe(initialWidth + 32);
+  expect(panel().getBoundingClientRect().width).toBe(initialWidth + 32);
   await aligned();
   await userEvent.click(button("Expand"));
   await expect.element(bar).not.toBeVisible();
+  const sidebarToggle = screen.getByText("Main sidebar");
+  await expect.element(sidebarToggle).not.toBeVisible();
+  await userEvent.click(button("Notes"));
+  await userEvent.click(button("New folder"));
+  await expect.element(screen.getByLabelText("Folder name")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByLabelText("Folder name")).not.toBeInTheDocument();
+  await expect.element(button("Collapse")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Collapse")).not.toBeInTheDocument();
+  await expect.element(sidebarToggle).toBeVisible();
+  await expect.poll(right).toBe(original);
+  await act(async () => openNotes());
+  await expect.element(button("Expand")).toBeVisible();
+  await userEvent.click(button("Expand"));
+  await userEvent.click(button("Close"));
+  await expect.element(bar).toBeVisible();
+  await act(async () => openNotes());
+  await expect.element(button("Expand")).toBeVisible();
+  await userEvent.click(button("Expand"));
   await userEvent.click(button("Collapse"));
   await aligned();
   await page.viewport(920, 800);

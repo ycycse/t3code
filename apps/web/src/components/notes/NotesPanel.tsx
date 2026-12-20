@@ -30,11 +30,20 @@ import { NoteMarkdown } from "./NoteMarkdown";
 import { noteFolders } from "./folders";
 import { markdown, notePath } from "./files";
 import { Button } from "../ui/button";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "../chat/composerFocusRedirect";
 
 import { toastManager } from "../ui/toast";
 import { Choice, TaskRow, type RowProps } from "./TaskRow";
 import { type Note, type Filter, type Source, inFilter, localMinute } from "./model";
-import { changeNote, createNote, deleteNote, loadNotes, showNote, useNotebook } from "./store";
+import {
+  changeNote,
+  closeNotes,
+  createNote,
+  deleteNote,
+  loadNotes,
+  showNote,
+  useNotebook,
+} from "./store";
 import { QuotePicker, ThreadLink, type Quote, useNoteLinks } from "./links";
 
 function titleOf(note: Note, untitled: string) {
@@ -80,10 +89,6 @@ function Progress({ note }: { note: Note }) {
   );
 }
 
-function close() {
-  useNotebook.setState({ page: "closed", capture: null });
-}
-
 // The native chat titlebar is fixed to the window. Follow the panel's actual
 // width, including CSS clamps and drag previews, without re-rendering chat.
 function reserveNotesWidth(panel: HTMLElement) {
@@ -102,6 +107,31 @@ function coverWorkspace(panel: HTMLElement) {
   const root = panel.ownerDocument.documentElement;
   root.setAttribute("data-notes-overlay", "");
   return () => root.removeAttribute("data-notes-overlay");
+}
+
+function expandWorkspace(panel: HTMLElement) {
+  const doc = panel.ownerDocument;
+  doc.documentElement.setAttribute("data-notes-overlay", "expanded");
+  // Clicking blank space or dismissing a folder form can leave focus on the
+  // document. Handle Escape before it reaches the underlying chat's stop command.
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      doc.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeNotes();
+  };
+  doc.addEventListener("keydown", onKeyDown);
+  return () => {
+    doc.removeEventListener("keydown", onKeyDown);
+    doc.documentElement.removeAttribute("data-notes-overlay");
+  };
 }
 
 export function NotesHost() {
@@ -226,20 +256,27 @@ function NotesPanel({ now }: { now: string }) {
       : [];
   return (
     <aside
-      ref={desktop && !expanded ? reserveNotesWidth : coverWorkspace}
+      ref={expanded ? expandWorkspace : desktop ? reserveNotesWidth : coverWorkspace}
       data-notes-panel=""
       aria-label={gt`Notes and tasks`}
       className={
-        "no-drag flex h-dvh shrink-0 flex-col border-l border-border/65 bg-background text-foreground " +
+        "flex h-dvh shrink-0 flex-col border-l border-border/65 bg-background text-foreground " +
         (expanded
           ? "fixed inset-0 z-30"
           : "relative max-w-[clamp(20rem,calc(100vw-var(--sidebar-width)-22rem),58vw)] group-data-[sidebar-state=collapsed]/sidebar-wrapper:max-w-[58vw] max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:max-w-full max-lg:shadow-xl")
       }
       style={expanded ? undefined : { width: Math.max(320, width) }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.nativeEvent.isComposing && !quote && !e.defaultPrevented) {
+        if (
+          !expanded &&
+          e.key === "Escape" &&
+          !e.nativeEvent.isComposing &&
+          !quote &&
+          !e.defaultPrevented
+        ) {
+          e.preventDefault();
           e.stopPropagation();
-          close();
+          closeNotes();
         }
       }}
     >
@@ -273,7 +310,7 @@ function NotesPanel({ now }: { now: string }) {
       )}
       <header
         className={
-          "flex min-h-13 shrink-0 items-center gap-1 border-b border-border/55 px-3 max-sm:mt-6 " +
+          "drag-region flex min-h-13 shrink-0 items-center gap-1 border-b border-border/55 px-3 max-sm:mt-6 " +
           (expanded ? "sm:pl-22" : "")
         }
       >
@@ -327,7 +364,7 @@ function NotesPanel({ now }: { now: string }) {
             variant="ghost-muted"
             aria-label={gt`Close`}
             title={gt`Close`}
-            onClick={close}
+            onClick={closeNotes}
           >
             <XIcon />
           </Button>

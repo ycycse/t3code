@@ -8,6 +8,12 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 - **Mobile**: **New thread** uses the current, filtered, or last-opened project. Disable **Settings → General → Use last project** to pick every time.
 - **Defaults**: New threads inherit your last model and mode unless the project sets its own model default.
 
+### Choose a working directory
+
+Click **+** beside a sidebar project and select the machine. On this computer, **Browse…** opens the system folder picker, where you can also create a folder. To type a path, select **Enter or create a folder…** and enter an absolute path or one starting with `~/`. **Create** makes missing directories on the selected machine.
+
+The sidebar project controls where the thread appears. The working directory controls where the agent works. Multiple projects can use the same directory. **Automatic folder** creates a separate scratch directory on the first message and shows its parent before you start.
+
 ### Start without a project
 
 Threads don't require a project. Pick **No project** (or press `mod+alt+n` on web/desktop) to start a scratch thread in `~/.t3/scratch/<date>-<slug>-<id>`.

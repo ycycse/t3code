@@ -166,14 +166,15 @@ export function deleteNote(id: string) {
   persist(note, note.revision, true);
 }
 
+export function closeNotes() {
+  useNotebook.setState({ page: "closed", capture: null, expanded: false });
+}
+
 export function openNotes(text?: string, fromThread = false) {
   const { page, selected } = useNotebook.getState();
   if (text !== undefined) useNotebook.setState({ page: "editor", capture: { text, fromThread } });
-  else
-    useNotebook.setState({
-      page: page === "closed" ? (selected ? "editor" : "list") : "closed",
-      capture: null,
-    });
+  else if (page === "closed") useNotebook.setState({ page: selected ? "editor" : "list" });
+  else closeNotes();
 }
 
 export function showNote(selected: string, line: number | null = null) {

@@ -1446,6 +1446,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
+    const project = index.bySource.get(group.projectKey);
+    if (!isMobile && project && group.environmentId !== remoteCatalog?.environmentId) {
+      newProjectThread(project);
+      return;
+    }
     if (group.environmentId === remoteCatalog?.environmentId) {
       setNewRemoteProject(group);
       return;
